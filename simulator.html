@@ -1,0 +1,952 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>OBPARK Location Service Testbench Simulator</title>
+  
+  <!-- Leaflet CSS -->
+  <link
+    rel="stylesheet"
+    href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+    integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY="
+    crossorigin=""
+  />
+
+  <!-- Google Fonts: Inter & JetBrains Mono -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+
+  <style>
+    :root {
+      --bg-dark: #0f172a;
+      --bg-card: #1e293b;
+      --bg-input: #334155;
+      --border-color: #475569;
+      --text-main: #f8fafc;
+      --text-muted: #94a3b8;
+      --primary: #38bdf8;
+      --primary-hover: #0ea5e9;
+      --accent-green: #22c55e;
+      --accent-amber: #f59e0b;
+      --accent-red: #ef4444;
+      --accent-purple: #a855f7;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      background-color: var(--bg-dark);
+      color: var(--text-main);
+      display: flex;
+      height: 100vh;
+      overflow: hidden;
+    }
+
+    /* Sidebar controls */
+    #sidebar {
+      width: 440px;
+      min-width: 440px;
+      background: var(--bg-card);
+      border-right: 1px solid var(--border-color);
+      display: flex;
+      flex-direction: column;
+      height: 100vh;
+      z-index: 1000;
+      box-shadow: 4px 0 24px rgba(0,0,0,0.4);
+    }
+
+    #sidebar-header {
+      padding: 18px 20px;
+      border-bottom: 1px solid var(--border-color);
+      background: rgba(15, 23, 42, 0.6);
+    }
+
+    #sidebar-header h1 {
+      font-size: 1.15rem;
+      font-weight: 700;
+      color: #fff;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    #sidebar-header p {
+      font-size: 0.78rem;
+      color: var(--text-muted);
+      margin-top: 4px;
+    }
+
+    /* Tabs */
+    .tab-bar {
+      display: flex;
+      border-bottom: 1px solid var(--border-color);
+      background: rgba(15, 23, 42, 0.4);
+    }
+
+    .tab-btn {
+      flex: 1;
+      padding: 12px 10px;
+      background: none;
+      border: none;
+      color: var(--text-muted);
+      font-size: 0.8rem;
+      font-weight: 600;
+      cursor: pointer;
+      text-align: center;
+      transition: all 0.2s;
+      border-bottom: 2px solid transparent;
+    }
+
+    .tab-btn:hover {
+      color: #fff;
+      background: rgba(255,255,255,0.03);
+    }
+
+    .tab-btn.active {
+      color: var(--primary);
+      border-bottom: 2px solid var(--primary);
+      background: rgba(56, 189, 248, 0.08);
+    }
+
+    .tab-content {
+      flex: 1;
+      overflow-y: auto;
+      padding: 16px 20px;
+      display: none;
+    }
+
+    .tab-content.active {
+      display: block;
+    }
+
+    /* Form controls */
+    .form-group {
+      margin-bottom: 14px;
+    }
+
+    label {
+      display: block;
+      font-size: 0.76rem;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--text-muted);
+      margin-bottom: 6px;
+    }
+
+    input, select {
+      width: 100%;
+      padding: 9px 12px;
+      background: var(--bg-input);
+      border: 1px solid var(--border-color);
+      border-radius: 6px;
+      color: #fff;
+      font-size: 0.86rem;
+      font-family: inherit;
+      outline: none;
+      transition: border-color 0.2s;
+    }
+
+    input:focus, select:focus {
+      border-color: var(--primary);
+    }
+
+    .row {
+      display: flex;
+      gap: 10px;
+    }
+
+    .row > div {
+      flex: 1;
+    }
+
+    /* Buttons */
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      width: 100%;
+      padding: 10px 16px;
+      border-radius: 6px;
+      font-size: 0.84rem;
+      font-weight: 600;
+      cursor: pointer;
+      border: none;
+      transition: all 0.2s;
+    }
+
+    .btn-primary {
+      background: var(--primary);
+      color: #0f172a;
+    }
+
+    .btn-primary:hover {
+      background: var(--primary-hover);
+    }
+
+    .btn-danger {
+      background: var(--accent-red);
+      color: #fff;
+    }
+
+    .btn-danger:hover {
+      background: #dc2626;
+    }
+
+    .btn-success {
+      background: var(--accent-green);
+      color: #0f172a;
+    }
+
+    .btn-purple {
+      background: var(--accent-purple);
+      color: #fff;
+    }
+
+    .btn-outline {
+      background: transparent;
+      border: 1px solid var(--border-color);
+      color: var(--text-main);
+    }
+
+    .btn-outline:hover {
+      background: rgba(255,255,255,0.05);
+      border-color: #94a3b8;
+    }
+
+    /* Status cards */
+    .status-card {
+      background: rgba(15, 23, 42, 0.5);
+      border: 1px solid var(--border-color);
+      border-radius: 6px;
+      padding: 12px;
+      margin-bottom: 14px;
+    }
+
+    .status-indicator {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 0.82rem;
+      font-weight: 600;
+    }
+
+    .dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background: var(--accent-red);
+    }
+
+    .dot.online {
+      background: var(--accent-green);
+      box-shadow: 0 0 8px rgba(34, 197, 94, 0.6);
+    }
+
+    .telemetry-row {
+      display: flex;
+      justify-content: space-between;
+      margin-top: 8px;
+      font-size: 0.76rem;
+      font-family: 'JetBrains Mono', monospace;
+      color: var(--text-muted);
+    }
+
+    .telemetry-value {
+      color: #fff;
+      font-weight: 500;
+    }
+
+    /* Logs terminal */
+    #logs-box {
+      height: 160px;
+      min-height: 160px;
+      background: #020617;
+      border-top: 1px solid var(--border-color);
+      padding: 10px 14px;
+      overflow-y: auto;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 0.72rem;
+      line-height: 1.5;
+      color: #a3e635;
+    }
+
+    .log-line {
+      display: flex;
+      gap: 8px;
+      margin-bottom: 2px;
+    }
+
+    .log-time {
+      color: #64748b;
+    }
+
+    .log-tag {
+      color: var(--primary);
+    }
+
+    /* Map container */
+    #map {
+      flex: 1;
+      height: 100vh;
+      background: #1e1e1e;
+    }
+
+    /* Custom Leaflet Map Markers */
+    .driver-pin {
+      background: #0284c7;
+      border: 3px solid #ffffff;
+      border-radius: 50%;
+      width: 28px;
+      height: 28px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: white;
+      font-size: 14px;
+      box-shadow: 0 4px 10px rgba(0,0,0,0.5);
+      transition: transform 0.3s ease;
+    }
+
+    .pickup-pin {
+      background: #e11d48;
+      border: 3px solid #ffffff;
+      border-radius: 50%;
+      width: 28px;
+      height: 28px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: white;
+      font-size: 14px;
+      box-shadow: 0 4px 10px rgba(0,0,0,0.5);
+    }
+
+    /* Quick routes chip */
+    .chip-group {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-top: 6px;
+    }
+
+    .chip {
+      background: rgba(56, 189, 248, 0.1);
+      border: 1px solid rgba(56, 189, 248, 0.3);
+      color: var(--primary);
+      padding: 4px 8px;
+      border-radius: 4px;
+      font-size: 0.72rem;
+      cursor: pointer;
+      font-weight: 500;
+    }
+
+    .chip:hover {
+      background: rgba(56, 189, 248, 0.2);
+    }
+  </style>
+
+  <!-- Socket.io CDN -->
+  <script src="https://cdn.socket.io/4.7.2/socket.io.min.js"></script>
+  <!-- Leaflet JS CDN -->
+  <script
+    src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+    integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo="
+    crossorigin=""
+  ></script>
+</head>
+<body>
+
+  <!-- SIDEBAR CONTROLS -->
+  <aside id="sidebar">
+    <div id="sidebar-header">
+      <h1>
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <circle cx="12" cy="12" r="10"></circle>
+          <polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"></polygon>
+        </svg>
+        OBPARK Location Testbench
+      </h1>
+      <p>Real-Time Microservice Simulator (Socket.io & Leaflet)</p>
+    </div>
+
+    <!-- TABS NAVIGATION -->
+    <div class="tab-bar">
+      <button class="tab-btn active" onclick="switchTab('driver')">Driver Telemetry</button>
+      <button class="tab-btn" onclick="switchTab('tracking')">Live Tracking</button>
+      <button class="tab-btn" onclick="switchTab('dispatch')">Dispatch (5KM)</button>
+      <button class="tab-btn" onclick="switchTab('routing')">OSRM Route</button>
+    </div>
+
+    <!-- TAB 1: DRIVER TELEMETRY SIMULATOR -->
+    <div id="tab-driver" class="tab-content active">
+      <div class="status-card">
+        <div class="status-indicator">
+          <div id="driver-dot" class="dot"></div>
+          <span id="driver-status-text">Disconnected (/location)</span>
+        </div>
+        <div class="telemetry-row">
+          <span>Target WS:</span>
+          <span class="telemetry-value" id="disp-endpoint">http://localhost:3002/location</span>
+        </div>
+        <div class="telemetry-row">
+          <span>Last Ping:</span>
+          <span class="telemetry-value" id="disp-last-ping">None</span>
+        </div>
+        <div class="telemetry-row">
+          <span>Coords (Lat, Lng):</span>
+          <span class="telemetry-value" id="disp-coords">-</span>
+        </div>
+        <div class="telemetry-row">
+          <span>Packets Sent:</span>
+          <span class="telemetry-value" id="disp-packet-count">0</span>
+        </div>
+      </div>
+
+      <div class="form-group">
+        <label>Microservice Base URL</label>
+        <input type="text" id="ws-server-url" value="http://localhost:3002" />
+      </div>
+
+      <div class="row">
+        <div class="form-group">
+          <label>Crew ID</label>
+          <input type="text" id="driver-crew-id" value="crew_driver_101" />
+        </div>
+        <div class="form-group">
+          <label>Active Job ID (Optional)</label>
+          <input type="text" id="driver-job-id" placeholder="job_delhi_501" />
+        </div>
+      </div>
+
+      <div class="form-group">
+        <label>Pre-loaded Delhi NCR Routes</label>
+        <div class="chip-group">
+          <span class="chip" onclick="loadRoute('CP_OUTER')">CP Outer Circle</span>
+          <span class="chip" onclick="loadRoute('CP_TO_MANDI')">CP to Mandi House</span>
+          <span class="chip" onclick="loadRoute('KAROL_BAGH')">Karol Bagh Corridor</span>
+          <span class="chip" onclick="loadRoute('NOIDA_62')">Noida Sector 62</span>
+        </div>
+      </div>
+
+      <div class="row" style="margin-top: 16px;">
+        <button id="btn-start-drive" class="btn btn-primary" onclick="toggleDriverSimulation()">
+          Start 3s Telemetry Loop
+        </button>
+      </div>
+
+      <p style="font-size: 0.72rem; color: var(--text-muted); margin-top: 12px; line-height: 1.4;">
+        Emits <code>crew:location_ping</code> every 3,000ms. Updates Redis GEO coordinates and refreshes 15-second TTL heartbeat.
+      </p>
+    </div>
+
+    <!-- TAB 2: CUSTOMER LIVE TRACKING VIEW -->
+    <div id="tab-tracking" class="tab-content">
+      <div class="status-card">
+        <div class="status-indicator">
+          <div id="tracking-dot" class="dot"></div>
+          <span id="tracking-status-text">Disconnected (/tracking)</span>
+        </div>
+        <div class="telemetry-row">
+          <span>Subscribed Room:</span>
+          <span class="telemetry-value" id="disp-track-room">None</span>
+        </div>
+        <div class="telemetry-row">
+          <span>Crew Position:</span>
+          <span class="telemetry-value" id="disp-track-coords">-</span>
+        </div>
+        <div class="telemetry-row">
+          <span>Heading:</span>
+          <span class="telemetry-value" id="disp-track-heading">-</span>
+        </div>
+      </div>
+
+      <div class="form-group">
+        <label>Job ID to Track</label>
+        <input type="text" id="tracking-job-id" value="job_delhi_501" />
+      </div>
+
+      <div class="row">
+        <button id="btn-join-tracking" class="btn btn-purple" onclick="joinTrackingRoom()">
+          Join Job Room
+        </button>
+        <button class="btn btn-outline" onclick="leaveTrackingRoom()">
+          Leave
+        </button>
+      </div>
+
+      <p style="font-size: 0.72rem; color: var(--text-muted); margin-top: 14px; line-height: 1.4;">
+        Connects to <code>/tracking</code> and emits <code>tracking:join_job</code>. Listens for live <code>tracking:crew_location</code> events broadcasted by the gateway.
+      </p>
+    </div>
+
+    <!-- TAB 3: DISPATCH NEARBY SEARCH -->
+    <div id="tab-dispatch" class="tab-content">
+      <p style="font-size: 0.8rem; color: var(--text-muted); margin-bottom: 14px;">
+        Click anywhere on the map to set a Customer Pickup Point, then trigger a 5 KM Redis GEOSEARCH query.
+      </p>
+
+      <div class="row">
+        <div class="form-group">
+          <label>Pickup Latitude</label>
+          <input type="text" id="dispatch-lat" value="28.6304" />
+        </div>
+        <div class="form-group">
+          <label>Pickup Longitude</label>
+          <input type="text" id="dispatch-lng" value="77.2177" />
+        </div>
+      </div>
+
+      <div class="form-group">
+        <label>Search Radius (KM)</label>
+        <input type="number" id="dispatch-radius" value="5" min="1" max="25" />
+      </div>
+
+      <button class="btn btn-success" onclick="searchNearbyDispatch()">
+        Execute Redis GEOSEARCH
+      </button>
+
+      <div style="margin-top: 14px;">
+        <label>Candidates Found in 5KM:</label>
+        <div id="dispatch-results" style="margin-top: 6px; font-family: 'JetBrains Mono', monospace; font-size: 0.76rem; color: #fff; background: rgba(0,0,0,0.3); padding: 8px; border-radius: 4px; max-height: 140px; overflow-y: auto;">
+          (Click execute to search)
+        </div>
+      </div>
+    </div>
+
+    <!-- TAB 4: OSRM ROUTE PREVIEW -->
+    <div id="tab-routing" class="tab-content">
+      <p style="font-size: 0.8rem; color: var(--text-muted); margin-bottom: 12px;">
+        Fetches driving geometry from Open Source Routing Machine (OSRM).
+      </p>
+
+      <div class="form-group">
+        <label>Origin (Lat, Lng)</label>
+        <input type="text" id="route-origin" value="28.6304,77.2177" />
+      </div>
+
+      <div class="form-group">
+        <label>Destination (Lat, Lng)</label>
+        <input type="text" id="route-dest" value="28.6258,77.2345" />
+      </div>
+
+      <button class="btn btn-primary" onclick="fetchOsrmRoute()">
+        Compute Driving Polyline
+      </button>
+
+      <div class="telemetry-row" style="margin-top: 14px;">
+        <span>Distance:</span>
+        <span class="telemetry-value" id="osrm-distance">-</span>
+      </div>
+      <div class="telemetry-row">
+        <span>Estimated Duration:</span>
+        <span class="telemetry-value" id="osrm-duration">-</span>
+      </div>
+    </div>
+
+    <!-- TERMINAL / EVENT STREAM LOGS -->
+    <div id="logs-box">
+      <div class="log-line">
+        <span class="log-time">[00:00:00]</span>
+        <span class="log-tag">[SYSTEM]</span>
+        <span>OBPARK Simulator Initialized. Leaflet Ready.</span>
+      </div>
+    </div>
+  </aside>
+
+  <!-- LEAFLET MAP CANVAS -->
+  <main id="map"></main>
+
+  <script>
+    // =========================================================================
+    // STATE & VARIABLES
+    // =========================================================================
+    let map;
+    let locationSocket = null;
+    let trackingSocket = null;
+    let isDriving = false;
+    let driveInterval = null;
+    let currentStepIndex = 0;
+    let packetCount = 0;
+
+    let driverMarker = null;
+    let pickupMarker = null;
+    let dispatchCircle = null;
+    let routePolyline = null;
+    let nearbyCandidateMarkers = [];
+
+    // Realistic Delhi NCR Pre-configured Route Coordinates
+    const ROUTES = {
+      // Connaught Place Inner/Outer Circle Loop
+      CP_OUTER: [
+        [28.6328, 77.2195], [28.6315, 77.2210], [28.6295, 77.2215],
+        [28.6278, 77.2200], [28.6270, 77.2180], [28.6278, 77.2155],
+        [28.6298, 77.2145], [28.6320, 77.2160], [28.6328, 77.2195]
+      ],
+      // Connaught Place to Mandi House via Barakhamba Road
+      CP_TO_MANDI: [
+        [28.6315, 77.2210], [28.6300, 77.2245], [28.6285, 77.2280],
+        [28.6270, 77.2315], [28.6258, 77.2345]
+      ],
+      // Karol Bagh Pusa Road
+      KAROL_BAGH: [
+        [28.6448, 77.1888], [28.6435, 77.1930], [28.6415, 77.1980],
+        [28.6380, 77.2050], [28.6330, 77.2130]
+      ],
+      // Noida Sector 62 Loop
+      NOIDA_62: [
+        [28.6280, 77.3650], [28.6295, 77.3680], [28.6310, 77.3710],
+        [28.6335, 77.3690], [28.6320, 77.3640], [28.6280, 77.3650]
+      ]
+    };
+
+    let activeRouteCoordinates = ROUTES.CP_OUTER;
+
+    // =========================================================================
+    // INITIALIZATION & MAP SETUP
+    // =========================================================================
+    window.addEventListener('DOMContentLoaded', () => {
+      // Center map on Connaught Place, New Delhi
+      map = L.map('map').setView([28.6304, 77.2177], 14);
+
+      // Add CartoDB Dark Matter tiles for modern dark UI
+      L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', {
+        attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>',
+        subdomains: 'abcd',
+        maxZoom: 19
+      }).addTo(map);
+
+      // Click on map sets dispatch test coordinates
+      map.on('click', (e) => {
+        const { lat, lng } = e.latlng;
+        document.getElementById('dispatch-lat').value = lat.toFixed(5);
+        document.getElementById('dispatch-lng').value = lng.toFixed(5);
+        setPickupPin(lat, lng);
+        log('MAP', `Pickup pin placed at: ${lat.toFixed(5)}, ${lng.toFixed(5)}`);
+      });
+
+      // Initialize route polyline on map
+      renderRouteOnMap(activeRouteCoordinates);
+      setDriverPin(activeRouteCoordinates[0][0], activeRouteCoordinates[0][1]);
+    });
+
+    // =========================================================================
+    // LOGGING UTILITY
+    // =========================================================================
+    function log(tag, message) {
+      const logsBox = document.getElementById('logs-box');
+      const timeStr = new Date().toTimeString().split(' ')[0];
+      const div = document.createElement('div');
+      div.className = 'log-line';
+      div.innerHTML = `<span class="log-time">[${timeStr}]</span> <span class="log-tag">[${tag}]</span> <span>${message}</span>`;
+      logsBox.appendChild(div);
+      logsBox.scrollTop = logsBox.scrollHeight;
+    }
+
+    // =========================================================================
+    // TAB NAVIGATION
+    // =========================================================================
+    function switchTab(tabName) {
+      document.querySelectorAll('.tab-btn').forEach(btn => btn.classList.remove('active'));
+      document.querySelectorAll('.tab-content').forEach(content => content.classList.remove('active'));
+
+      event.target.classList.add('active');
+      document.getElementById(`tab-${tabName}`).classList.add('active');
+    }
+
+    // =========================================================================
+    // ROUTE PRESET LOADER
+    // =========================================================================
+    function loadRoute(key) {
+      if (!ROUTES[key]) return;
+      activeRouteCoordinates = ROUTES[key];
+      currentStepIndex = 0;
+      renderRouteOnMap(activeRouteCoordinates);
+      const startPoint = activeRouteCoordinates[0];
+      setDriverPin(startPoint[0], startPoint[1]);
+      map.panTo(startPoint);
+      log('ROUTE', `Loaded route ${key} with ${activeRouteCoordinates.length} nodes`);
+    }
+
+    function renderRouteOnMap(coords) {
+      if (routePolyline) map.removeLayer(routePolyline);
+      routePolyline = L.polyline(coords, {
+        color: '#0284c7',
+        weight: 4,
+        dashArray: '6, 8',
+        opacity: 0.8
+      }).addTo(map);
+    }
+
+    function setDriverPin(lat, lng) {
+      if (!driverMarker) {
+        const carIcon = L.divIcon({
+          className: 'driver-pin',
+          html: '🚗',
+          iconSize: [28, 28],
+          iconAnchor: [14, 14]
+        });
+        driverMarker = L.marker([lat, lng], { icon: carIcon }).addTo(map);
+      } else {
+        driverMarker.setLatLng([lat, lng]);
+      }
+    }
+
+    function setPickupPin(lat, lng) {
+      if (!pickupMarker) {
+        const pinIcon = L.divIcon({
+          className: 'pickup-pin',
+          html: '📍',
+          iconSize: [28, 28],
+          iconAnchor: [14, 14]
+        });
+        pickupMarker = L.marker([lat, lng], { icon: pinIcon }).addTo(map);
+      } else {
+        pickupMarker.setLatLng([lat, lng]);
+      }
+    }
+
+    // =========================================================================
+    // MODULE 1: DRIVER TELEMETRY (LOCATION GATEWAY)
+    // =========================================================================
+    function toggleDriverSimulation() {
+      const btn = document.getElementById('btn-start-drive');
+      if (isDriving) {
+        // Stop
+        clearInterval(driveInterval);
+        isDriving = false;
+        btn.textContent = 'Start 3s Telemetry Loop';
+        btn.className = 'btn btn-primary';
+        log('DRIVER', 'Telemetry loop stopped.');
+      } else {
+        // Start
+        const baseUrl = document.getElementById('ws-server-url').value.trim();
+        connectLocationSocket(baseUrl);
+        isDriving = true;
+        btn.textContent = 'Stop Telemetry Loop';
+        btn.className = 'btn btn-danger';
+        
+        // Execute immediately, then every 3 seconds
+        sendDriverPing();
+        driveInterval = setInterval(sendDriverPing, 3000);
+        log('DRIVER', '3-Second Telemetry loop initiated.');
+      }
+    }
+
+    function connectLocationSocket(baseUrl) {
+      if (locationSocket && locationSocket.connected) return;
+
+      const endpoint = `${baseUrl}/location`;
+      document.getElementById('disp-endpoint').textContent = endpoint;
+
+      locationSocket = io(endpoint, {
+        transports: ['websocket'],
+        reconnection: true
+      });
+
+      locationSocket.on('connect', () => {
+        document.getElementById('driver-dot').classList.add('online');
+        document.getElementById('driver-status-text').textContent = 'Connected (/location)';
+        log('SOCKET', `Connected to LocationGateway on ${endpoint}`);
+      });
+
+      locationSocket.on('disconnect', () => {
+        document.getElementById('driver-dot').classList.remove('online');
+        document.getElementById('driver-status-text').textContent = 'Disconnected (/location)';
+        log('SOCKET', 'Disconnected from LocationGateway.');
+      });
+
+      locationSocket.on('location:ack', (data) => {
+        log('ACK', `Ping received by gateway: ${JSON.stringify(data)}`);
+      });
+    }
+
+    function sendDriverPing() {
+      if (!activeRouteCoordinates || activeRouteCoordinates.length === 0) return;
+
+      // Advance route coordinate index (loops continuously)
+      const coord = activeRouteCoordinates[currentStepIndex];
+      currentStepIndex = (currentStepIndex + 1) % activeRouteCoordinates.length;
+
+      const crewId = document.getElementById('driver-crew-id').value.trim() || 'driver_001';
+      const jobId = document.getElementById('driver-job-id').value.trim() || undefined;
+
+      const payload = {
+        crewId,
+        latitude: coord[0],
+        longitude: coord[1],
+        heading: 90, // Eastward heading for simulation
+        speed: 38.5,
+        jobId: jobId || undefined,
+        timestamp: new Date().toISOString()
+      };
+
+      // Emit to WebSocket Gateway
+      if (locationSocket && locationSocket.connected) {
+        locationSocket.emit('crew:location_ping', payload);
+      }
+
+      // Update UI Telemetry Box
+      packetCount++;
+      document.getElementById('disp-packet-count').textContent = packetCount;
+      document.getElementById('disp-last-ping').textContent = new Date().toTimeString().split(' ')[0];
+      document.getElementById('disp-coords').textContent = `${coord[0].toFixed(5)}, ${coord[1].toFixed(5)}`;
+
+      // Update Marker position on map
+      setDriverPin(coord[0], coord[1]);
+      log('PING', `[#${packetCount}] ${crewId} -> (${coord[0]}, ${coord[1]}) [Redis GEO & Heartbeat 15s]`);
+    }
+
+    // =========================================================================
+    // MODULE 3: LIVE TRACKING ROOMS (TRACKING GATEWAY)
+    // =========================================================================
+    function joinTrackingRoom() {
+      const baseUrl = document.getElementById('ws-server-url').value.trim();
+      const jobId = document.getElementById('tracking-job-id').value.trim();
+
+      if (!jobId) {
+        alert('Please specify a Job ID');
+        return;
+      }
+
+      if (!trackingSocket || !trackingSocket.connected) {
+        trackingSocket = io(`${baseUrl}/tracking`, {
+          transports: ['websocket'],
+          reconnection: true
+        });
+
+        trackingSocket.on('connect', () => {
+          document.getElementById('tracking-dot').classList.add('online');
+          document.getElementById('tracking-status-text').textContent = 'Connected (/tracking)';
+          log('TRACKING', `Socket connected to /tracking. Joining room job_${jobId}`);
+          trackingSocket.emit('tracking:join_job', { jobId });
+          document.getElementById('disp-track-room').textContent = `job_${jobId}`;
+        });
+
+        trackingSocket.on('tracking:crew_location', (data) => {
+          log('TRACK_EVENT', `Live update: Crew ${data.crewId} at (${data.latitude}, ${data.longitude})`);
+          document.getElementById('disp-track-coords').textContent = `${data.latitude}, ${data.longitude}`;
+          document.getElementById('disp-track-heading').textContent = `${data.heading || 0}°`;
+          setDriverPin(data.latitude, data.longitude);
+        });
+
+        trackingSocket.on('disconnect', () => {
+          document.getElementById('tracking-dot').classList.remove('online');
+          document.getElementById('tracking-status-text').textContent = 'Disconnected';
+          document.getElementById('disp-track-room').textContent = 'None';
+        });
+      } else {
+        trackingSocket.emit('tracking:join_job', { jobId });
+        document.getElementById('disp-track-room').textContent = `job_${jobId}`;
+        log('TRACKING', `Switched to job room: job_${jobId}`);
+      }
+    }
+
+    function leaveTrackingRoom() {
+      const jobId = document.getElementById('tracking-job-id').value.trim();
+      if (trackingSocket && trackingSocket.connected) {
+        trackingSocket.emit('tracking:leave_job', { jobId });
+        document.getElementById('disp-track-room').textContent = 'Left';
+        log('TRACKING', `Left room job_${jobId}`);
+      }
+    }
+
+    // =========================================================================
+    // MODULE 2: DISPATCH 5KM RADIUS SEARCH
+    // =========================================================================
+    async function searchNearbyDispatch() {
+      const baseUrl = document.getElementById('ws-server-url').value.trim();
+      const lat = parseFloat(document.getElementById('dispatch-lat').value);
+      const lng = parseFloat(document.getElementById('dispatch-lng').value);
+      const radius = parseFloat(document.getElementById('dispatch-radius').value) || 5;
+
+      // Draw or update 5KM search circle on map
+      if (dispatchCircle) map.removeLayer(dispatchCircle);
+      dispatchCircle = L.circle([lat, lng], {
+        radius: radius * 1000,
+        color: '#22c55e',
+        fillColor: '#22c55e',
+        fillOpacity: 0.12,
+        weight: 2
+      }).addTo(map);
+
+      map.fitBounds(dispatchCircle.getBounds());
+      log('DISPATCH', `Executing GEOSEARCH around (${lat}, ${lng}) with radius ${radius} KM`);
+
+      const resultsBox = document.getElementById('dispatch-results');
+      resultsBox.textContent = 'Searching Redis In-Memory Index...';
+
+      try {
+        const response = await fetch(`${baseUrl}/dispatch/nearby`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ latitude: lat, longitude: lng, radiusKm: radius })
+        });
+
+        if (!response.ok) {
+          throw new Error(`HTTP ${response.status}: ${response.statusText}`);
+        }
+
+        const data = await response.json();
+        resultsBox.innerHTML = `<strong>Found ${data.candidates ? data.candidates.length : 0} Candidates:</strong><br>` +
+          JSON.stringify(data, null, 2);
+        log('DISPATCH', `Found ${data.candidates ? data.candidates.length : 0} active candidates within ${radius}km`);
+      } catch (err) {
+        resultsBox.textContent = `Error / Not Yet Implemented on Backend: ${err.message}`;
+        log('DISPATCH_ERR', err.message);
+      }
+    }
+
+    // =========================================================================
+    // MODULE 4: OSRM ROUTING SERVICE
+    // =========================================================================
+    async function fetchOsrmRoute() {
+      const originParts = document.getElementById('route-origin').value.split(',');
+      const destParts = document.getElementById('route-dest').value.split(',');
+
+      const origin = [parseFloat(originParts[0]), parseFloat(originParts[1])];
+      const dest = [parseFloat(destParts[0]), parseFloat(destParts[1])];
+
+      log('ROUTING', `Requesting OSRM route from ${origin} to ${dest}...`);
+
+      // OSRM Public Driving Endpoint: lon,lat;lon,lat
+      const osrmUrl = `https://router.project-osrm.org/route/v1/driving/${origin[1]},${origin[0]};${dest[1]},${dest[0]}?overview=full&geometries=geojson`;
+
+      try {
+        const res = await fetch(osrmUrl);
+        const json = await res.json();
+
+        if (json.routes && json.routes.length > 0) {
+          const route = json.routes[0];
+          const distKm = (route.distance / 1000).toFixed(2);
+          const durMin = Math.round(route.duration / 60);
+
+          document.getElementById('osrm-distance').textContent = `${distKm} km`;
+          document.getElementById('osrm-duration').textContent = `${durMin} mins`;
+
+          // Leaflet GeoJSON coordinates are [lat, lng], whereas GeoJSON spec is [lng, lat]
+          const latLngs = route.geometry.coordinates.map(pt => [pt[1], pt[0]]);
+          
+          if (routePolyline) map.removeLayer(routePolyline);
+          routePolyline = L.polyline(latLngs, { color: '#ec4899', weight: 5 }).addTo(map);
+          map.fitBounds(routePolyline.getBounds());
+
+          log('ROUTING', `OSRM Route drawn: ${distKm} KM, approx ${durMin} min`);
+        } else {
+          log('ROUTING', 'No route found between coordinates.');
+        }
+      } catch (err) {
+        log('ROUTING_ERR', `Failed to fetch OSRM route: ${err.message}`);
+      }
+    }
+  </script>
+</body>
+</html>
