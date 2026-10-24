@@ -5,6 +5,7 @@ import { LocationModule } from './modules/location/location.module';
 import { DispatchModule } from './modules/dispatch/dispatch.module';
 import { TrackingModule } from './modules/tracking/tracking.module';
 import { RoutingModule } from './modules/routing/routing.module';
+import { EventEmitterModule } from 'node_modules/@nestjs/event-emitter/dist/event-emitter.module';
 
 @Module({
   imports: [
@@ -12,6 +13,7 @@ import { RoutingModule } from './modules/routing/routing.module';
       isGlobal: true,
       envFilePath: '.env',
     }),
+    EventEmitterModule.forRoot(),
     RedisModule,
     LocationModule,
     DispatchModule,
