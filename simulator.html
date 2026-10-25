@@ -747,9 +747,15 @@
       const endpoint = `${baseUrl}/location`;
       document.getElementById('disp-endpoint').textContent = endpoint;
 
+      // Pass crewId as a query param so the LocationGateway can attach it to
+      // socket.data.crewId during handleConnection. Without this, the gateway
+      // immediately calls client.disconnect(true) and the connection is rejected.
+      const crewId = document.getElementById('driver-crew-id').value.trim() || 'crew_driver_101';
+
       locationSocket = io(endpoint, {
         transports: ['websocket'],
-        reconnection: true
+        reconnection: true,
+        query: { crewId },
       });
 
       locationSocket.on('connect', () => {
