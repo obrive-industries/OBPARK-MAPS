@@ -1,4 +1,4 @@
-import { IsString, IsNotEmpty, IsNumber, Min, Max, IsOptional } from 'class-validator';
+import { IsString, IsNotEmpty, IsNumber, Min, Max, IsOptional, MaxLength, Matches } from 'class-validator';
 
 /**
  * DTO for the `crew:location_ping` WebSocket event.
@@ -37,5 +37,17 @@ export class LocationPingDto {
   @IsNumber()
   @Min(0)
   speed?: number;
+
+  /**
+   * Optional — the active job the crew member is currently executing.
+   * When present, the gateway emits a `job.location_update` internal event
+   * so TrackingGateway can forward the position to customers watching that job room.
+   */
+  @IsOptional()
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(64)
+  @Matches(/^[A-Za-z0-9_-]+$/, { message: 'jobId contains invalid characters' })
+  jobId?: string;
 }
 

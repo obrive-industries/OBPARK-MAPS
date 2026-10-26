@@ -8,8 +8,13 @@ import {
 } from '@nestjs/websockets';
 import { Logger, ValidationPipe, UsePipes } from '@nestjs/common';
 import { Socket } from 'socket.io';
+import { EventEmitter2 } from '@nestjs/event-emitter';
 import { RedisService } from '../../redis/redis.service';
 import { LocationPingDto } from './dto/location-ping.dto';
+import {
+  JOB_LOCATION_UPDATE_EVENT,
+  CrewLocationBroadcastDto,
+} from '../tracking/dto/crew-location-broadcast.dto';
 
 /**
  * LocationGateway — Module 4: Location Ingestion Gateway
@@ -40,7 +45,10 @@ export class LocationGateway
 {
   private readonly logger = new Logger(LocationGateway.name);
 
-  constructor(private readonly redisService: RedisService) {}
+  constructor(
+    private readonly redisService: RedisService,
+    private readonly eventEmitter: EventEmitter2,
+  ) {}
 
   // =========================================================================
   // CONNECTION LIFECYCLE
@@ -143,6 +151,22 @@ export class LocationGateway
         (dto.heading !== undefined ? ` heading: ${dto.heading}°` : '') +
         (dto.speed !== undefined ? ` speed: ${dto.speed}` : ''),
     );
+
+    // Bridge: if the crew member is on an active job, forward the position to
+    // TrackingGateway via an in-process EventEmitter2 event so customers watching
+    // job_<jobId> receive a live `tracking:crew_location` update.
+    if (dto.jobId) {
+      const broadcast: CrewLocationBroadcastDto = {
+        jobId:     dto.jobId,
+        crewId:    dto.crewId,
+        latitude:  dto.latitude,
+        longitude: dto.longitude,
+        heading:   dto.heading,
+        speed:     dto.speed,
+        timestamp: new Date().toISOString(),
+      };
+      this.eventEmitter.emit(JOB_LOCATION_UPDATE_EVENT, broadcast);
+    }
 
     // Spec §6.2 — acknowledgment shape: { status: 'acknowledged', serverTimestamp: <Unix ms> }
     return { status: 'acknowledged', serverTimestamp: Date.now() };
