@@ -1,10 +1,11 @@
 import { IsString, IsNotEmpty, IsNumber, Min, Max, IsOptional, MaxLength, Matches } from 'class-validator';
+import { Type } from 'class-transformer';
 
 /**
  * DTO for the `crew:location_ping` WebSocket event.
  *
  * Validated by ValidationPipe applied inline on the @SubscribeMessage handler.
- * class-transformer (transform: true) will coerce JSON number strings to actual
+ * class-transformer (@Type(() => Number)) coerces JSON number strings to actual
  * numbers before the @IsNumber constraints run.
  */
 export class LocationPingDto {
@@ -17,12 +18,14 @@ export class LocationPingDto {
   @IsNumber()
   @Min(-90)
   @Max(90)
+  @Type(() => Number)
   latitude: number;
 
   /** WGS-84 longitude. Redis GEOADD expects longitude BEFORE latitude. */
   @IsNumber()
   @Min(-180)
   @Max(180)
+  @Type(() => Number)
   longitude: number;
 
   /** Compass bearing in degrees. 0 = North, 90 = East, 180 = South, 270 = West. */
@@ -30,12 +33,14 @@ export class LocationPingDto {
   @IsNumber()
   @Min(0)
   @Max(360)
+  @Type(() => Number)
   heading?: number;
 
   /** Ground speed in km/h or m/s (unit is caller-defined). Must be non-negative. */
   @IsOptional()
   @IsNumber()
   @Min(0)
+  @Type(() => Number)
   speed?: number;
 
   /**
@@ -49,5 +54,9 @@ export class LocationPingDto {
   @MaxLength(64)
   @Matches(/^[A-Za-z0-9_-]+$/, { message: 'jobId contains invalid characters' })
   jobId?: string;
-}
 
+  /** Optional timestamp passed from mobile telemetry / simulator */
+  @IsOptional()
+  @IsString()
+  timestamp?: string;
+}

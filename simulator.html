@@ -330,6 +330,20 @@
       box-shadow: 0 4px 10px rgba(0,0,0,0.5);
     }
 
+    .candidate-pin {
+      background: #16a34a;
+      border: 3px solid #ffffff;
+      border-radius: 50%;
+      width: 28px;
+      height: 28px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: white;
+      font-size: 14px;
+      box-shadow: 0 4px 10px rgba(0,0,0,0.5);
+    }
+
     /* Quick routes chip */
     .chip-group {
       display: flex;
@@ -508,6 +522,16 @@
       <div class="form-group">
         <label>Search Radius (KM)</label>
         <input type="number" id="dispatch-radius" value="5" min="1" max="25" />
+      </div>
+
+      <div class="form-group">
+        <label>Internal Bearer Token</label>
+        <div style="display: flex; gap: 8px;">
+          <input type="password" id="dispatch-token" placeholder="Bearer JWT (Click 'Get Dev Token' or paste)" />
+          <button type="button" class="btn btn-primary" style="width: auto; padding: 0 12px; white-space: nowrap; font-size: 0.74rem;" onclick="fetchSimulatorDevToken()">
+            Get Dev Token
+          </button>
+        </div>
       </div>
 
       <button class="btn btn-success" onclick="searchNearbyDispatch()">
@@ -747,16 +771,18 @@
       const endpoint = `${baseUrl}/location`;
       document.getElementById('disp-endpoint').textContent = endpoint;
 
-      // Pass crewId as a query param so the LocationGateway can attach it to
-      // socket.data.crewId during handleConnection. Without this, the gateway
-      // immediately calls client.disconnect(true) and the connection is rejected.
       const crewId = document.getElementById('driver-crew-id').value.trim() || 'crew_driver_101';
-
-      locationSocket = io(endpoint, {
+      const token = document.getElementById('dispatch-token')?.value?.trim();
+      const socketOptions = {
         transports: ['websocket'],
         reconnection: true,
         query: { crewId },
-      });
+      };
+      if (token) {
+        socketOptions.auth = { token };
+      }
+
+      locationSocket = io(endpoint, socketOptions);
 
       locationSocket.on('connect', () => {
         document.getElementById('driver-dot').classList.add('online');
@@ -866,15 +892,45 @@
     }
 
     // =========================================================================
-    // MODULE 2: DISPATCH 5KM RADIUS SEARCH
+    // MODULE 2: DISPATCH 5KM RADIUS SEARCH (WITH DEV AUTH & CANDIDATE RENDERING)
     // =========================================================================
+    async function fetchSimulatorDevToken() {
+      const baseUrl = document.getElementById('ws-server-url').value.trim();
+      log('AUTH', `Requesting development Bearer token from ${baseUrl}/dev/token...`);
+      try {
+        const res = await fetch(`${baseUrl}/dev/token`);
+        if (!res.ok) {
+          let errText = '';
+          try {
+            const errObj = await res.json();
+            errText = errObj.message || JSON.stringify(errObj);
+          } catch (_) {
+            errText = await res.text();
+          }
+          throw new Error(`HTTP ${res.status}: ${errText || res.statusText}`);
+        }
+        const data = await res.json();
+        if (data.accessToken) {
+          document.getElementById('dispatch-token').value = data.accessToken;
+          log('AUTH', `Dev token acquired (${data.user || 'simulator'}, expires in ${data.expiresIn || '1h'})`);
+          return data.accessToken;
+        } else {
+          throw new Error('No accessToken returned in response');
+        }
+      } catch (err) {
+        log('AUTH_ERR', `Failed to obtain dev token: ${err.message}`);
+        alert(`Could not fetch dev token: ${err.message}\nNote: /dev/token is only active when NODE_ENV !== 'production'.`);
+        return null;
+      }
+    }
+
     async function searchNearbyDispatch() {
       const baseUrl = document.getElementById('ws-server-url').value.trim();
       const lat = parseFloat(document.getElementById('dispatch-lat').value);
       const lng = parseFloat(document.getElementById('dispatch-lng').value);
       const radius = parseFloat(document.getElementById('dispatch-radius').value) || 5;
 
-      // Draw or update 5KM search circle on map
+      // Draw or update search circle on map
       if (dispatchCircle) map.removeLayer(dispatchCircle);
       dispatchCircle = L.circle([lat, lng], {
         radius: radius * 1000,
@@ -890,24 +946,102 @@
       const resultsBox = document.getElementById('dispatch-results');
       resultsBox.textContent = 'Searching Redis In-Memory Index...';
 
+      // 1. Authenticate with Bearer token
+      let token = document.getElementById('dispatch-token').value.trim();
+      if (!token) {
+        log('AUTH', 'No token specified. Attempting auto-fetch via /dev/token...');
+        token = await fetchSimulatorDevToken();
+      }
+
+      if (!token) {
+        resultsBox.innerHTML = '<span style="color: #ef4444;"><strong>Missing Credentials:</strong> Please click "Get Dev Token" (local development) or provide an Authorization Bearer JWT.</span>';
+        log('DISPATCH_ERR', 'Aborted: Missing Bearer token.');
+        return;
+      }
+
       try {
         const response = await fetch(`${baseUrl}/dispatch/nearby`, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': `Bearer ${token}`
+          },
           body: JSON.stringify({ latitude: lat, longitude: lng, radiusKm: radius })
         });
 
         if (!response.ok) {
-          throw new Error(`HTTP ${response.status}: ${response.statusText}`);
+          let errDetails = '';
+          try {
+            const errJson = await response.json();
+            errDetails = errJson.message || JSON.stringify(errJson);
+          } catch (_) {
+            errDetails = await response.text();
+          }
+
+          if (response.status === 401) {
+            throw new Error(`HTTP 401 Unauthorized: Invalid or expired token. Please click "Get Dev Token" to refresh. Details: ${errDetails}`);
+          } else if (response.status === 403) {
+            throw new Error(`HTTP 403 Forbidden: Access denied. Details: ${errDetails}`);
+          } else if (response.status >= 500) {
+            throw new Error(`HTTP ${response.status} Server Error: ${errDetails || response.statusText}`);
+          } else {
+            throw new Error(`HTTP ${response.status}: ${errDetails || response.statusText}`);
+          }
         }
 
         const data = await response.json();
-        resultsBox.innerHTML = `<strong>Found ${data.candidates ? data.candidates.length : 0} Candidates:</strong><br>` +
-          JSON.stringify(data, null, 2);
-        log('DISPATCH', `Found ${data.candidates ? data.candidates.length : 0} active candidates within ${radius}km`);
+        const candidates = data.candidates || [];
+
+        // Clear existing candidate markers
+        if (nearbyCandidateMarkers && nearbyCandidateMarkers.length > 0) {
+          nearbyCandidateMarkers.forEach(m => map.removeLayer(m));
+          nearbyCandidateMarkers = [];
+        }
+
+        // Plot candidates on map
+        candidates.forEach((c, idx) => {
+          const candidateIcon = L.divIcon({
+            className: 'candidate-pin',
+            html: '🚖',
+            iconSize: [28, 28],
+            iconAnchor: [14, 14]
+          });
+          const cLat = c.coordinates ? c.coordinates.latitude : (c.latitude != null ? c.latitude : 0);
+          const cLng = c.coordinates ? c.coordinates.longitude : (c.longitude != null ? c.longitude : 0);
+          const distKm = c.distanceKm != null ? c.distanceKm.toFixed(2) : (c.distanceMeters != null ? (c.distanceMeters / 1000).toFixed(2) : '-');
+          const distMeters = c.distanceKm != null ? Math.round(c.distanceKm * 1000) : (c.distanceMeters != null ? Math.round(c.distanceMeters) : 0);
+          const bearingStr = c.bearingDeg != null ? `${c.bearingDeg.toFixed(0)}°` : '';
+
+          const marker = L.marker([cLat, cLng], { icon: candidateIcon })
+            .bindPopup(`<b>Candidate #${idx + 1}: ${c.crewId}</b><br>Distance: ${distKm} km (${distMeters} m)${bearingStr ? '<br>Bearing: ' + bearingStr : ''}`)
+            .addTo(map);
+          nearbyCandidateMarkers.push(marker);
+        });
+
+        // Render summary list in sidebar
+        let candidatesListHtml = '';
+        if (candidates.length === 0) {
+          candidatesListHtml = '<div style="color: #94a3b8; margin-top: 6px;">No active crew members found within ' + radius + ' KM.<br><small>(Note: Live 15s heartbeat required in Redis)</small></div>';
+        } else {
+          candidatesListHtml = '<ul style="margin: 6px 0 0 16px; padding: 0;">' +
+            candidates.map((c, i) => {
+              const km = c.distanceKm != null ? c.distanceKm.toFixed(2) : (c.distanceMeters != null ? (c.distanceMeters / 1000).toFixed(2) : '-');
+              const m = c.distanceKm != null ? Math.round(c.distanceKm * 1000) : (c.distanceMeters != null ? Math.round(c.distanceMeters) : 0);
+              return `<li><strong>${c.crewId}</strong>: ${km} km (${m}m)</li>`;
+            }).join('') +
+            '</ul>';
+        }
+
+        resultsBox.innerHTML = `<strong>Found ${candidates.length} Candidate(s):</strong>${candidatesListHtml}`;
+        log('DISPATCH', `Found ${candidates.length} active candidates within ${radius}km`);
       } catch (err) {
-        resultsBox.textContent = `Error / Not Yet Implemented on Backend: ${err.message}`;
-        log('DISPATCH_ERR', err.message);
+        // Distinguish network failures
+        const isNetworkFail = err instanceof TypeError || err.message.includes('Failed to fetch');
+        const displayMsg = isNetworkFail
+          ? `Network Failure: Unable to reach ${baseUrl}. Please ensure the NestJS server is running on the configured port.`
+          : err.message;
+        resultsBox.innerHTML = `<span style="color: #ef4444;"><strong>Dispatch Error:</strong><br>${displayMsg}</span>`;
+        log('DISPATCH_ERR', displayMsg);
       }
     }
 
