@@ -255,10 +255,9 @@ export class LocationGateway
     @ConnectedSocket() client: Socket,
     @MessageBody() payload?: { crewId?: string },
   ) {
-    const crewId =
-      client.data?.crewId ||
-      payload?.crewId ||
-      this.socketCrewMap.get(client.id);
+    // Offline requests must only affect the identity bound to this socket.
+    // Never trust a crewId supplied in the event payload.
+    const crewId = client.data?.crewId || this.socketCrewMap.get(client.id);
 
     if (!crewId) {
       client.emit('location:error', {
