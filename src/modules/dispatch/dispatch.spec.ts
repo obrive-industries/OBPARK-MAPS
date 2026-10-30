@@ -11,6 +11,7 @@
  */
 
 import { validate } from 'class-validator';
+import { ServiceUnavailableException } from '@nestjs/common';
 import { plainToInstance } from 'class-transformer';
 import { FindNearbyCrewDto, NearbyCrewDto } from './dto/find-nearby-crew.dto';
 import { DispatchService } from './dispatch.service';
@@ -325,6 +326,31 @@ describe('DispatchService — heartbeat verification', () => {
     expect(clientMock.zrem).toHaveBeenCalledWith('crew:geo:locations', 'crew_stale');
   });
 
+  it('does not remove possible live crew when a heartbeat pipeline command fails', async () => {
+    const geoEntries: [string, string, [string, string]][] = [
+      ['crew_unknown_state', '0.500', ['77.2195', '28.6328']],
+    ];
+    const { clientMock, pipelineMock } = buildMockRedisClient(geoEntries, {});
+    pipelineMock.exec.mockRejectedValueOnce(new Error('Redis pipeline connection reset'));
+    const service = new DispatchService(buildMockRedisService(clientMock) as any);
+
+    await expect(
+      service.findNearbyCrew(28.6304, 77.2177, 5, 10),
+    ).rejects.toBeInstanceOf(ServiceUnavailableException);
+
+    expect(clientMock.zrem).not.toHaveBeenCalled();
+  });
+
+  it('returns service unavailable instead of an empty success result when GEOSEARCH fails', async () => {
+    const { clientMock } = buildMockRedisClient([], {});
+    clientMock.call.mockRejectedValueOnce(new Error('Redis unavailable'));
+    const service = new DispatchService(buildMockRedisService(clientMock) as any);
+
+    await expect(
+      service.findNearbyCrew(28.6304, 77.2177, 5, 10),
+    ).rejects.toBeInstanceOf(ServiceUnavailableException);
+  });
+
   it('uses a single Redis pipeline for heartbeat checks (not sequential GETs)', async () => {
     const geoEntries: [string, string, [string, string]][] = Array.from({ length: 50 }, (_, i) => [
       `crew_${i}`,
@@ -417,6 +443,34 @@ describe('InternalAuthGuard — authentication', () => {
     });
     const guard = buildGuard();
     expect(guard.canActivate(buildContext(`Bearer ${token}`))).toBe(true);
+  });
+
+  it('rejects application user JWTs for internal nearby-coordinate search', () => {
+    const token = jwt.sign({ sub: 'customer-123', role: 'CUSTOMER' }, TEST_SECRET, {
+      expiresIn: '1h',
+    });
+    const guard = buildGuard();
+    expect(() => guard.canActivate(buildContext(`Bearer ${token}`))).toThrow(
+      'Only the local INTERNAL simulator token may call dispatch',
+    );
+  });
+
+  it('requires the dedicated high-entropy service key outside local environments', () => {
+    const originalEnv = process.env.NODE_ENV;
+    process.env.NODE_ENV = 'production';
+    const apiKey = 'service-to-service-key-0123456789-abcdef';
+    try {
+      const configService = {
+        get: jest.fn((key: string) =>
+          key === 'MAPS_INTERNAL_API_KEY' ? apiKey : undefined,
+        ),
+      };
+      const guard = new InternalAuthGuard(configService as any);
+      expect(guard.canActivate(buildContext(`Bearer ${apiKey}`))).toBe(true);
+      expect(() => guard.canActivate(buildContext('Bearer invalid'))).toThrow('Invalid service credential');
+    } finally {
+      process.env.NODE_ENV = originalEnv;
+    }
   });
 
   it('throws UnauthorizedException for missing Authorization header', () => {
