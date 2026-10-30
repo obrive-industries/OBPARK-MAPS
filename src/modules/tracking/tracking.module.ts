@@ -6,14 +6,16 @@ import { TrackingService } from './tracking.service';
 
 @Module({
   imports: [
-    // Verifies customer tokens locally with the secret shared with core backend (no HTTP call).
     JwtModule.registerAsync({
       inject: [ConfigService],
       useFactory: (config: ConfigService) => ({
         secret: config.getOrThrow<string>('JWT_ACCESS_SECRET'),
+        signOptions: { algorithm: 'HS256' },
+        verifyOptions: { algorithms: ['HS256'] },
       }),
     }),
   ],
   providers: [TrackingGateway, TrackingService],
+  exports: [TrackingService],
 })
 export class TrackingModule {}
