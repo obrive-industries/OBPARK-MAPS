@@ -6,6 +6,7 @@ import { DispatchModule } from './modules/dispatch/dispatch.module';
 import { TrackingModule } from './modules/tracking/tracking.module';
 import { RoutingModule } from './modules/routing/routing.module';
 import { EventEmitterModule } from '@nestjs/event-emitter';
+import { HealthController } from './health.controller';
 
 @Module({
   imports: [
@@ -20,5 +21,6 @@ import { EventEmitterModule } from '@nestjs/event-emitter';
     TrackingModule,
     RoutingModule,
   ],
+  controllers: [HealthController],
 })
 export class AppModule {}
