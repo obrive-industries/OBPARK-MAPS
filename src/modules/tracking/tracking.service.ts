@@ -85,7 +85,7 @@ export class TrackingService {
   }
 
   async leaveJob(client: Socket, jobId: string) {
-    if (!/^[A-Za-z0-9_-]{1,64}$/.test(jobId)) {
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(jobId)) {
       throw new WsException({ message: 'Invalid booking ID' });
     }
     const room = roomForJob(jobId);
@@ -119,7 +119,7 @@ export class TrackingService {
       return false;
     }
     if (requireCrew && !CREW_ROLES.has(client.data.role)) return false;
-    if (!/^[A-Za-z0-9_-]{1,64}$/.test(bookingId)) return false;
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(bookingId)) return false;
 
     const baseUrl = this.configService.get<string>('CORE_API_BASE_URL')?.trim();
     if (!baseUrl) {
