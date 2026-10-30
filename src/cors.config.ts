@@ -32,11 +32,12 @@ export function corsOrigin(
 
 /** Fail fast on missing or unsafe production-only settings. */
 export function assertProductionConfig(): void {
-  if (process.env.NODE_ENV !== 'production') return;
+  const environment = process.env.NODE_ENV || 'development';
+  if (environment === 'development' || environment === 'test') return;
 
   const secret = process.env.JWT_ACCESS_SECRET ?? '';
-  if (secret.length < 32) {
-    throw new Error('JWT_ACCESS_SECRET must contain at least 32 characters in production.');
+  if (secret.length < 32 || /(replace|change|placeholder|your_|example|xxxx)/i.test(secret)) {
+    throw new Error('JWT_ACCESS_SECRET must be a real, non-placeholder secret of at least 32 characters outside local development.');
   }
 
   const origins = (process.env.CORS_ORIGINS ?? '')
@@ -61,8 +62,8 @@ export function assertProductionConfig(): void {
   }
 
   const internalApiKey = process.env.MAPS_INTERNAL_API_KEY ?? '';
-  if (internalApiKey.length < 32) {
-    throw new Error('MAPS_INTERNAL_API_KEY must contain at least 32 characters in production.');
+  if (internalApiKey.length < 32 || /(replace|change|placeholder|your_|example|xxxx)/i.test(internalApiKey)) {
+    throw new Error('MAPS_INTERNAL_API_KEY must be a real, non-placeholder secret of at least 32 characters outside local development.');
   }
 
   const coreApiBaseUrl = process.env.CORE_API_BASE_URL;
@@ -75,8 +76,8 @@ export function assertProductionConfig(): void {
   } catch {
     throw new Error('CORE_API_BASE_URL must be a valid absolute URL.');
   }
-  if (coreApiUrl.protocol !== 'https:') {
-    throw new Error('CORE_API_BASE_URL must use HTTPS in production.');
+  if (coreApiUrl.protocol !== 'https:' || coreApiUrl.pathname !== '/' || coreApiUrl.search || coreApiUrl.hash) {
+    throw new Error('CORE_API_BASE_URL must be an HTTPS origin only (no path, query, or fragment) outside local development.');
   }
 
   if (!process.env.REDIS_URL && !process.env.REDIS_HOST) {
