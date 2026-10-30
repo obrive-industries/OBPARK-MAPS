@@ -1,4 +1,4 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, ServiceUnavailableException } from '@nestjs/common';
 import { RedisService } from '../../redis/redis.service';
 import {
   GeoSearchEntry,
@@ -62,7 +62,7 @@ export class DispatchService {
       )) as unknown[];
     } catch (err) {
       this.logger.error(`GEOSEARCH failed: ${(err as Error).message}`);
-      rawResults = [];
+      throw new ServiceUnavailableException('Dispatch search is temporarily unavailable');
     }
 
     // ─── Step 2: Parse GEOSEARCH result ──────────────────────────────────────
@@ -98,7 +98,18 @@ export class DispatchService {
     for (let i = 0; i < candLen; i++) {
       pipeline.get(`crew:heartbeat:${candidates[i].crewId}`);
     }
-    const heartbeatResults = await pipeline.exec();
+    let heartbeatResults: Awaited<ReturnType<typeof pipeline.exec>>;
+    try {
+      heartbeatResults = await pipeline.exec();
+    } catch (err) {
+      this.logger.error(`Heartbeat verification failed: ${(err as Error).message}`);
+      throw new ServiceUnavailableException('Dispatch presence verification is temporarily unavailable');
+    }
+
+    if (!heartbeatResults || heartbeatResults.length !== candLen) {
+      this.logger.error('Heartbeat verification returned an incomplete pipeline result.');
+      throw new ServiceUnavailableException('Dispatch presence verification is temporarily unavailable');
+    }
 
     // ─── Step 4: Filter active candidates; collect stale IDs ─────────────────
     const active: GeoSearchEntry[] = [];
@@ -110,7 +121,10 @@ export class DispatchService {
       const value = hb ? hb[1] : null;
 
       if (pipeErr) {
-        this.logger.warn(`Heartbeat pipeline error for ${candidates[i].crewId}: ${pipeErr.message}`);
+        this.logger.error(`Heartbeat pipeline error for ${candidates[i].crewId}: ${pipeErr.message}`);
+        // A failed GET is unknown state, not proof that the crew member is stale.
+        // Do not ZREM a possibly active crew member during Redis degradation.
+        throw new ServiceUnavailableException('Dispatch presence verification is temporarily unavailable');
       }
       if (value) {
         active.push(candidates[i]);
