@@ -14,6 +14,7 @@ describe('LocationGateway Unit Tests', () => {
   let redisServiceMock: Partial<RedisService>;
   let configServiceMock: Partial<ConfigService>;
   let trackingServiceMock: Partial<TrackingService>;
+  let eventEmitterMock: { emit: jest.Mock };
 
   const TEST_SECRET = 'test-jwt-secret-xyz-123456789012';
 
@@ -22,6 +23,8 @@ describe('LocationGateway Unit Tests', () => {
       updateDriverLocation: jest.fn().mockResolvedValue(undefined),
       removeDriverLocation: jest.fn().mockResolvedValue(undefined),
     };
+
+    eventEmitterMock = { emit: jest.fn() };
 
     trackingServiceMock = {
       canAccessJob: jest.fn().mockResolvedValue(true),
@@ -39,7 +42,7 @@ describe('LocationGateway Unit Tests', () => {
         LocationGateway,
         { provide: RedisService, useValue: redisServiceMock },
         { provide: ConfigService, useValue: configServiceMock },
-        { provide: EventEmitter2, useValue: { emit: jest.fn() } },
+        { provide: EventEmitter2, useValue: eventEmitterMock },
         { provide: TrackingService, useValue: trackingServiceMock },
       ],
     }).compile();
@@ -348,6 +351,71 @@ describe('LocationGateway Unit Tests', () => {
       expect(clientMock.emit).toHaveBeenCalledWith('location:error', {
         message: 'Invalid payload: expected JSON object',
       });
+    });
+
+    it('should forward a booking location only after core API ownership authorization', async () => {
+      const clientMock: any = {
+        id: 'sock_ping_authorized',
+        data: {
+          crewId: 'crew-123',
+          userId: 'user-123',
+          role: 'DRIVER',
+          accessToken: 'real-access-token',
+        },
+        emit: jest.fn(),
+      };
+
+      await gateway.handleLocationPing(clientMock, {
+        crewId: 'crew-123',
+        latitude: 28.6304,
+        longitude: 77.2177,
+        jobId: 'booking_123',
+      });
+
+      expect(trackingServiceMock.canAccessJob).toHaveBeenCalledWith(
+        clientMock,
+        'booking_123',
+        true,
+      );
+      expect(eventEmitterMock.emit).toHaveBeenCalledWith(
+        'job.location_update',
+        expect.objectContaining({
+          jobId: 'booking_123',
+          crewId: 'crew-123',
+        }),
+      );
+      expect(clientMock.emit).toHaveBeenCalledWith(
+        'location:ack',
+        expect.objectContaining({ trackingStatus: 'forwarded' }),
+      );
+    });
+
+    it('should persist GPS but not broadcast a booking when core API denies crew access', async () => {
+      (trackingServiceMock.canAccessJob as jest.Mock).mockResolvedValueOnce(false);
+      const clientMock: any = {
+        id: 'sock_ping_denied',
+        data: {
+          crewId: 'crew-456',
+          userId: 'user-456',
+          role: 'DRIVER',
+          accessToken: 'real-access-token',
+        },
+        emit: jest.fn(),
+      };
+
+      await gateway.handleLocationPing(clientMock, {
+        crewId: 'crew-456',
+        latitude: 28.6304,
+        longitude: 77.2177,
+        jobId: 'booking_456',
+      });
+
+      expect(redisServiceMock.updateDriverLocation).toHaveBeenCalled();
+      expect(eventEmitterMock.emit).not.toHaveBeenCalled();
+      expect(clientMock.emit).toHaveBeenCalledWith(
+        'location:ack',
+        expect.objectContaining({ trackingStatus: 'not_authorized' }),
+      );
     });
 
     it('should handle Redis update errors safely', async () => {
