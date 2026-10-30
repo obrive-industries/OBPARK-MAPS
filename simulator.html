@@ -777,9 +777,11 @@
       document.getElementById('disp-endpoint').textContent = endpoint;
 
       const token = document.getElementById('dispatch-token')?.value?.trim();
+      const crewId = document.getElementById('driver-crew-id').value.trim() || 'driver_001';
       const socketOptions = {
         transports: ['websocket'],
-        reconnection: true
+        reconnection: true,
+        query: { crewId }
       };
       if (token) {
         socketOptions.auth = { token };
@@ -854,9 +856,13 @@
 
       if (!trackingSocket || !trackingSocket.connected) {
         // /tracking requires a valid JWT (verified with JWT_ACCESS_SECRET); without one the server refuses the connection.
-        // Falls back to the Dispatch tab's dev token, which is signed with the same secret.
-        const token = document.getElementById('tracking-token').value.trim()
-          || document.getElementById('dispatch-token').value.trim();
+        // Tracking requires a real CUSTOMER or assigned DRIVER/MECHANIC access token.
+        // The local simulator's internal dev token is intentionally not accepted here.
+        const token = document.getElementById('tracking-token').value.trim();
+        if (!token) {
+          log('TRACKING_ERR', 'Paste a real customer or assigned crew access token to track a booking.');
+          return;
+        }
         trackingSocket = io(`${baseUrl}/tracking`, {
           transports: ['websocket'],
           reconnection: true,
