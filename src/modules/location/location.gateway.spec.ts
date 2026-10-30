@@ -368,6 +368,21 @@ describe('LocationGateway Unit Tests', () => {
         message: 'Unknown crew identity for offline request',
       });
     });
+
+    it('should ignore a crewId supplied by a socket without an authenticated identity', async () => {
+      const clientMock: any = {
+        id: 'sock_offline_spoof',
+        data: {},
+        emit: jest.fn(),
+      };
+
+      await gateway.handleGoOffline(clientMock, { crewId: 'another_crew' });
+
+      expect(redisServiceMock.removeDriverLocation).not.toHaveBeenCalled();
+      expect(clientMock.emit).toHaveBeenCalledWith('location:error', {
+        message: 'Unknown crew identity for offline request',
+      });
+    });
   });
 
   describe('handleDisconnect & Multi-Socket Lifecycle', () => {
