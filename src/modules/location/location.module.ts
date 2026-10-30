@@ -1,13 +1,9 @@
 import { Module } from '@nestjs/common';
 import { LocationGateway } from './location.gateway';
+import { TrackingModule } from '../tracking/tracking.module';
 
-/**
- * LocationModule — Module 4: Location Ingestion Gateway
- *
- * Registers LocationGateway as a provider. RedisService is available for
- * injection here without an explicit import because RedisModule is @Global().
- */
 @Module({
+  imports: [TrackingModule],
   providers: [LocationGateway],
   exports: [LocationGateway],
 })
