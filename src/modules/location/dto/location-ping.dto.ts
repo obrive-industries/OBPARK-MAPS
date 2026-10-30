@@ -52,7 +52,7 @@ export class LocationPingDto {
   @IsString()
   @IsNotEmpty()
   @MaxLength(64)
-  @Matches(/^[A-Za-z0-9_-]+$/, { message: 'jobId contains invalid characters' })
+  @Matches(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i, { message: 'jobId must be a valid booking UUID' })
   jobId?: string;
 
   /** Optional timestamp passed from mobile telemetry / simulator */
