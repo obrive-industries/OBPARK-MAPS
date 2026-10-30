@@ -1,36 +1,45 @@
 import { NestFactory } from '@nestjs/core';
 import { ValidationPipe, Logger } from '@nestjs/common';
 import { AppModule } from './app.module';
+import { assertProductionConfig, corsOrigin } from './cors.config';
 
 async function bootstrap() {
+  assertProductionConfig();
+
   const app = await NestFactory.create(AppModule);
   const logger = new Logger('RealTimeMapsBootstrap');
 
-  // Enable CORS for mobile apps, web dashboard, and socket clients
   app.enableCors({
-    origin: '*',
+    origin: corsOrigin,
     credentials: true,
+    methods: ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+    allowedHeaders: ['Content-Type', 'Accept', 'Authorization', 'X-Requested-With'],
   });
 
-  // Enable request validation
   app.useGlobalPipes(
     new ValidationPipe({
       whitelist: true,
       transform: true,
-      forbidNonWhitelisted: false,
+      forbidNonWhitelisted: true,
     }),
   );
 
-  // Configure TCP_NODELAY on the underlying HTTP server to eliminate packet buffering
   const server = app.getHttpServer();
-  server.on('connection', (socket: any) => {
+  server.on('connection', (socket: { setNoDelay: (enabled: boolean) => void }) => {
     socket.setNoDelay(true);
   });
 
-  const port = process.env.PORT || 3002;
-  await app.listen(port);
-  logger.log(`🚀 Real-Time Maps & Location Microservice is running on: http://localhost:${port}`);
-  logger.log(`📡 WebSocket Gateway ready on ws://localhost:${port}`);
+  const port = Number(process.env.PORT || 3002);
+  if (!Number.isInteger(port) || port < 1 || port > 65535) {
+    throw new Error('PORT must be an integer between 1 and 65535.');
+  }
+
+  await app.listen(port, '0.0.0.0');
+  logger.log(`OBPARK Maps service listening on port ${port}`);
 }
 
-bootstrap();
+bootstrap().catch((error: unknown) => {
+  const logger = new Logger('RealTimeMapsBootstrap');
+  logger.error(error instanceof Error ? error.message : String(error));
+  process.exitCode = 1;
+});
