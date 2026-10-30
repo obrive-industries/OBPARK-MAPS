@@ -20,7 +20,7 @@ export class DispatchController {
    * POST /dispatch/nearby
    *
    * Returns active crew members within `radiusKm` of the supplied coordinates,
-   * sorted by ascending distance. Requires a valid internal Bearer JWT token.
+   * sorted by ascending distance. Requires the dedicated server-to-server Bearer API key.
    */
   @Post('nearby')
   @HttpCode(HttpStatus.OK)
