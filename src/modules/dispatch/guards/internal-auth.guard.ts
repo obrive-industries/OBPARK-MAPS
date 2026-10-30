@@ -4,71 +4,73 @@ import {
   Injectable,
   UnauthorizedException,
   Logger,
+  ServiceUnavailableException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import * as jwt from 'jsonwebtoken';
+import { timingSafeEqual } from 'node:crypto';
 import { Request } from 'express';
 
 /**
- * InternalAuthGuard
- *
- * Enforces internal HTTP authentication by verifying a Bearer JWT token
- * using the shared JWT_ACCESS_SECRET configured in the environment.
- *
- * Reuses the same secret that the Core Backend signs tokens with, so that
- * this microservice can verify them without an inter-service call.
- * No secrets are hardcoded; all values come from ConfigService.
+ * Candidate-coordinate search is a service-to-service capability.
+ * Production/staging use a dedicated API key; end-user access tokens are not accepted.
+ * Local development/tests may use the short-lived INTERNAL simulator JWT.
  */
 @Injectable()
 export class InternalAuthGuard implements CanActivate {
   private readonly logger = new Logger(InternalAuthGuard.name);
-  private cachedSecret: string | undefined;
 
   constructor(private readonly configService: ConfigService) {}
 
   canActivate(context: ExecutionContext): boolean {
     const request = context.switchToHttp().getRequest<Request>();
-    const authHeader = request.headers['authorization'];
-
-    if (!authHeader) {
+    const header = request.headers.authorization;
+    if (typeof header !== 'string') {
       throw new UnauthorizedException('Missing Authorization header');
     }
 
-    const parts = authHeader.split(' ');
-    if (parts.length !== 2 || parts[0].toLowerCase() !== 'bearer') {
+    const match = header.match(/^Bearer\s+(\S+)$/i);
+    if (!match) {
       throw new UnauthorizedException('Malformed Authorization header — expected: Bearer <token>');
     }
+    const token = match[1];
 
-    const token = parts[1];
-    const secret = this.cachedSecret ?? this.configService.get<string>('JWT_ACCESS_SECRET');
-    if (secret && !this.cachedSecret) {
-      this.cachedSecret = secret;
+    const environment = process.env.NODE_ENV || 'development';
+    const isLocal = environment === 'development' || environment === 'test';
+
+    if (!isLocal) {
+      const key = this.configService.get<string>('MAPS_INTERNAL_API_KEY');
+      if (!key || key.length < 32) {
+        this.logger.error('MAPS_INTERNAL_API_KEY is missing or too short.');
+        throw new ServiceUnavailableException('Internal dispatch authentication is not configured');
+      }
+      const expected = Buffer.from(key, 'utf8');
+      const supplied = Buffer.from(token, 'utf8');
+      if (expected.length !== supplied.length || !timingSafeEqual(expected, supplied)) {
+        throw new UnauthorizedException('Invalid service credential');
+      }
+      return true;
     }
 
+    const secret = this.configService.get<string>('JWT_ACCESS_SECRET');
     if (!secret) {
-      this.logger.error('JWT_ACCESS_SECRET is not configured. Cannot verify tokens.');
-      throw new UnauthorizedException('Server misconfiguration: JWT secret not set');
+      this.logger.error('JWT_ACCESS_SECRET is not configured for local simulator authentication.');
+      throw new ServiceUnavailableException('Simulator authentication is not configured');
     }
 
     try {
       const payload = jwt.verify(token, secret, { algorithms: ['HS256'] }) as jwt.JwtPayload;
       const role = typeof payload.role === 'string' ? payload.role.toUpperCase() : '';
-      const isDevelopmentInternal =
-        role === 'INTERNAL' && process.env.NODE_ENV === 'development';
-      const isApplicationUser = ['CUSTOMER', 'DRIVER', 'MECHANIC'].includes(role);
-
-      if (!payload.sub || (!isApplicationUser && !isDevelopmentInternal)) {
-        throw new UnauthorizedException('Token is not authorized for dispatch access');
+      if (!payload.sub || role !== 'INTERNAL') {
+        throw new UnauthorizedException('Only the local INTERNAL simulator token may call dispatch');
       }
       return true;
-    } catch (err) {
-      if (err instanceof UnauthorizedException) {
-        throw err;
-      }
-      if (err instanceof jwt.TokenExpiredError) {
+    } catch (error) {
+      if (error instanceof UnauthorizedException) throw error;
+      if (error instanceof jwt.TokenExpiredError) {
         throw new UnauthorizedException('Token has expired');
       }
-      if (err instanceof jwt.JsonWebTokenError) {
+      if (error instanceof jwt.JsonWebTokenError) {
         throw new UnauthorizedException('Invalid token');
       }
       throw new UnauthorizedException('Token verification failed');
