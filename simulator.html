@@ -369,7 +369,7 @@
   </style>
 
   <!-- Socket.io CDN -->
-  <script src="https://cdn.socket.io/4.7.2/socket.io.min.js"></script>
+  <script src="http://localhost:3002/socket.io/socket.io.min.js"></script>
   <!-- Leaflet JS CDN -->
   <script
     src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
@@ -486,6 +486,11 @@
       <div class="form-group">
         <label>Job ID to Track</label>
         <input type="text" id="tracking-job-id" value="job_delhi_501" />
+      </div>
+
+      <div class="form-group">
+        <label>Customer Token (JWT)</label>
+        <input type="text" id="tracking-token" placeholder="Paste a token, or leave empty to use the Dispatch tab's dev token" />
       </div>
 
       <div class="row">
@@ -771,12 +776,10 @@
       const endpoint = `${baseUrl}/location`;
       document.getElementById('disp-endpoint').textContent = endpoint;
 
-      const crewId = document.getElementById('driver-crew-id').value.trim() || 'crew_driver_101';
       const token = document.getElementById('dispatch-token')?.value?.trim();
       const socketOptions = {
         transports: ['websocket'],
-        reconnection: true,
-        query: { crewId },
+        reconnection: true
       };
       if (token) {
         socketOptions.auth = { token };
@@ -850,9 +853,22 @@
       }
 
       if (!trackingSocket || !trackingSocket.connected) {
+        // /tracking requires a valid JWT (verified with JWT_ACCESS_SECRET); without one the server refuses the connection.
+        // Falls back to the Dispatch tab's dev token, which is signed with the same secret.
+        const token = document.getElementById('tracking-token').value.trim()
+          || document.getElementById('dispatch-token').value.trim();
         trackingSocket = io(`${baseUrl}/tracking`, {
           transports: ['websocket'],
-          reconnection: true
+          reconnection: true,
+          auth: { token }
+        });
+
+        trackingSocket.on('connect_error', (err) => {
+          log('TRACKING_ERR', `Connection refused: ${err.message} (paste a Customer Token, or click "Get Dev Token" in the Dispatch tab)`);
+        });
+
+        trackingSocket.on('tracking:error', (data) => {
+          log('TRACKING_ERR', JSON.stringify(data));
         });
 
         trackingSocket.on('connect', () => {
