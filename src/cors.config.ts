@@ -60,6 +60,11 @@ export function assertProductionConfig(): void {
     }
   }
 
+  const internalApiKey = process.env.MAPS_INTERNAL_API_KEY ?? '';
+  if (internalApiKey.length < 32) {
+    throw new Error('MAPS_INTERNAL_API_KEY must contain at least 32 characters in production.');
+  }
+
   const coreApiBaseUrl = process.env.CORE_API_BASE_URL;
   if (!coreApiBaseUrl) {
     throw new Error('CORE_API_BASE_URL is required in production for booking ownership checks.');
