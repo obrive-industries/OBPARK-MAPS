@@ -36,7 +36,7 @@ const E2E_JWT_SECRET = 'e2e-test-only-secret-do-not-use-in-production';
 
 function validToken(overrides: jwt.SignOptions = {}) {
   return jwt.sign(
-    { sub: 'internal-test-service', role: 'internal' },
+    { sub: 'customer-test-user', role: 'CUSTOMER' },
     E2E_JWT_SECRET,
     { expiresIn: '1h', ...overrides },
   );
