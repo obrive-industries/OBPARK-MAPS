@@ -8,11 +8,9 @@ on:
   pull_request:
     branches:
       - main
-  workflow_dispatch:
 
 permissions:
-  contents: write
-  actions: write
+  contents: read
 
 jobs:
   build-and-test:
@@ -30,38 +28,12 @@ jobs:
     steps:
       - name: Check out source
         uses: actions/checkout@v4
-        with:
-          ref: ${{ github.head_ref || github.ref_name }}
-          fetch-depth: 0
 
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
           node-version: 24
           cache: npm
-
-      - name: Refresh lockfile for patched security overrides
-        id: refresh-lock
-        if: (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || github.ref_name == 'integration/final-consolidated'
-        run: |
-          npm install --package-lock-only --ignore-scripts --no-audit --no-fund
-          if git diff --quiet -- package-lock.json; then
-            echo "changed=false" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add package-lock.json
-          git commit -m "chore(deps): refresh patched npm lockfile [skip ci]"
-          target_branch="${GITHUB_HEAD_REF:-$GITHUB_REF_NAME}"
-          git push origin "HEAD:${target_branch}"
-          echo "changed=true" >> "$GITHUB_OUTPUT"
-
-      - name: Trigger CI for refreshed lockfile commit
-        if: steps.refresh-lock.outputs.changed == 'true'
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: gh workflow run ci.yml --ref "${GITHUB_HEAD_REF:-$GITHUB_REF_NAME}"
 
       - name: Install locked dependencies
         run: npm ci
