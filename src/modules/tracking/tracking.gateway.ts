@@ -22,6 +22,7 @@ import {
 import { OnEvent } from '@nestjs/event-emitter';
 import { Namespace, Server, Socket } from 'socket.io';
 import { TrackingService } from './tracking.service';
+import { corsOrigin } from '../../cors.config';
 import { JoinJobDto, roomForJob } from './dto/join-job.dto';
 import {
   CrewLocationBroadcastDto,
@@ -66,7 +67,7 @@ class TrackingWsExceptionFilter implements ExceptionFilter {
       }),
   }),
 )
-@WebSocketGateway({ namespace: '/tracking', cors: { origin: '*' } })
+@WebSocketGateway({ namespace: '/tracking', cors: { origin: corsOrigin, credentials: true } })
 export class TrackingGateway implements OnGatewayInit, OnGatewayConnection, OnGatewayDisconnect {
   @WebSocketServer()
   server: Server;
