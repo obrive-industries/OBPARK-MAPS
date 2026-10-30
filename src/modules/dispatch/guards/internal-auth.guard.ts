@@ -51,7 +51,15 @@ export class InternalAuthGuard implements CanActivate {
     }
 
     try {
-      jwt.verify(token, secret, { algorithms: ['HS256'] });
+      const payload = jwt.verify(token, secret, { algorithms: ['HS256'] }) as jwt.JwtPayload;
+      const role = typeof payload.role === 'string' ? payload.role.toUpperCase() : '';
+      const isDevelopmentInternal =
+        role === 'INTERNAL' && process.env.NODE_ENV === 'development';
+      const isApplicationUser = ['CUSTOMER', 'DRIVER', 'MECHANIC'].includes(role);
+
+      if (!payload.sub || (!isApplicationUser && !isDevelopmentInternal)) {
+        throw new UnauthorizedException('Token is not authorized for dispatch access');
+      }
       return true;
     } catch (err) {
       if (err instanceof jwt.TokenExpiredError) {
