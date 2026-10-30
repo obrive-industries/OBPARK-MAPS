@@ -197,7 +197,7 @@ describe('LocationGateway Unit Tests', () => {
         longitude: 77.2177,
         heading: 90,
         speed: 35.5,
-        jobId: 'job_123',
+        jobId: '123e4567-e89b-42d3-a456-426614174000',
         timestamp: new Date().toISOString(),
       });
 
@@ -369,18 +369,18 @@ describe('LocationGateway Unit Tests', () => {
         crewId: 'crew-123',
         latitude: 28.6304,
         longitude: 77.2177,
-        jobId: 'booking_123',
+        jobId: '123e4567-e89b-42d3-a456-426614174000',
       });
 
       expect(trackingServiceMock.canAccessJob).toHaveBeenCalledWith(
         clientMock,
-        'booking_123',
+        '123e4567-e89b-42d3-a456-426614174000',
         true,
       );
       expect(eventEmitterMock.emit).toHaveBeenCalledWith(
         'job.location_update',
         expect.objectContaining({
-          jobId: 'booking_123',
+          jobId: '123e4567-e89b-42d3-a456-426614174000',
           crewId: 'crew-123',
         }),
       );
@@ -407,7 +407,7 @@ describe('LocationGateway Unit Tests', () => {
         crewId: 'crew-456',
         latitude: 28.6304,
         longitude: 77.2177,
-        jobId: 'booking_456',
+        jobId: '223e4567-e89b-42d3-a456-426614174001',
       });
 
       expect(redisServiceMock.updateDriverLocation).toHaveBeenCalled();
