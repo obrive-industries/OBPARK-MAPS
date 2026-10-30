@@ -9,11 +9,13 @@ import {
   ConnectedSocket,
 } from '@nestjs/websockets';
 import { Logger, ValidationPipe, UsePipes } from '@nestjs/common';
+import { corsOrigin } from '../../cors.config';
 import { ConfigService } from '@nestjs/config';
 import { Server, Socket } from 'socket.io';
 import * as jwt from 'jsonwebtoken';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { RedisService } from '../../redis/redis.service';
+import { TrackingService } from '../tracking/tracking.service';
 import { LocationPingDto } from './dto/location-ping.dto';
 import {
   JOB_LOCATION_UPDATE_EVENT,
@@ -40,7 +42,8 @@ import {
 @WebSocketGateway({
   namespace: '/location',
   cors: {
-    origin: '*',
+    origin: corsOrigin,
+    credentials: true,
     credentials: true,
   },
 })
@@ -60,7 +63,8 @@ export class LocationGateway
   constructor(
     private readonly redisService: RedisService,
     private readonly configService: ConfigService,
-    private readonly eventEmitter?: EventEmitter2,
+    private readonly eventEmitter: EventEmitter2,
+    private readonly trackingService: TrackingService,
   ) {}
 
   afterInit() {
@@ -72,61 +76,75 @@ export class LocationGateway
   // =========================================================================
 
   handleConnection(client: Socket) {
+    const environment = process.env.NODE_ENV || 'development';
+    const isDevelopment = environment === 'development' || environment === 'test';
     const secret = this.configService.get<string>('JWT_ACCESS_SECRET');
-    let authenticatedCrewId: string | null = null;
-
-    // 1. Try JWT token in handshake auth or Authorization header
     const token =
       (client.handshake.auth?.token as string | undefined) ||
       this.extractBearerToken(client.handshake.headers['authorization']);
+    const queryCrewId = client.handshake.query?.crewId;
+    let authenticatedCrewId: string | null = null;
 
-    if (token && secret) {
+    // A supplied but invalid token is never downgraded to the development query fallback.
+    if (token) {
+      if (!secret) {
+        this.logger.error('JWT_ACCESS_SECRET is missing; refusing location socket authentication.');
+        client.disconnect(true);
+        return;
+      }
+
       try {
         const decoded = jwt.verify(token, secret, {
           algorithms: ['HS256'],
-        }) as Record<string, any>;
-        authenticatedCrewId =
-          decoded.crewId || decoded.sub || decoded.userId || null;
-      } catch (err) {
-        this.logger.warn(
-          `JWT verification failed for socket ${client.id}: ${(err as Error).message}`,
-        );
+        }) as Record<string, unknown>;
+        const role = typeof decoded.role === 'string' ? decoded.role.toUpperCase() : '';
+
+        if ((role === 'DRIVER' || role === 'MECHANIC') && typeof decoded.sub === 'string' && decoded.sub.trim()) {
+          authenticatedCrewId =
+            typeof decoded.crewId === 'string' && decoded.crewId.trim()
+              ? decoded.crewId.trim()
+              : decoded.sub;
+          client.data.userId = decoded.sub;
+          client.data.role = role;
+          client.data.accessToken = token;
+        } else if (
+          role === 'INTERNAL' &&
+          isDevelopment &&
+          typeof queryCrewId === 'string' &&
+          queryCrewId.trim()
+        ) {
+          authenticatedCrewId = queryCrewId.trim();
+          client.data.role = 'INTERNAL';
+        } else {
+          this.logger.warn(`Rejected non-crew identity on /location socket ${client.id}`);
+          client.disconnect(true);
+          return;
+        }
+      } catch {
+        this.logger.warn(`Rejected invalid JWT on /location socket ${client.id}`);
+        client.disconnect(true);
+        return;
       }
+    } else if (
+      isDevelopment &&
+      typeof queryCrewId === 'string' &&
+      queryCrewId.trim()
+    ) {
+      // Local simulator compatibility only. Never accepted in staging or production.
+      authenticatedCrewId = queryCrewId.trim();
+      client.data.role = 'INTERNAL';
     }
 
-    // 2. Development / Simulator fallback: accept query param ?crewId=... only when not in production
-    if (!authenticatedCrewId && process.env.NODE_ENV !== 'production') {
-      const queryCrewId = client.handshake.query?.crewId as string | undefined;
-      if (queryCrewId && typeof queryCrewId === 'string' && queryCrewId.trim()) {
-        authenticatedCrewId = queryCrewId.trim();
-        this.logger.debug(
-          `Socket ${client.id} authenticated via query parameter crewId: ${authenticatedCrewId}`,
-        );
-      }
-    }
-
-    // 3. Reject if no valid identity could be established
-    if (!authenticatedCrewId) {
-      this.logger.warn(
-        `Connection rejected: no valid credentials for socket ${client.id}`,
-      );
-      if (typeof client.emit === 'function') {
-        client.emit('location:error', {
-          message: 'Unauthorized: missing or invalid credentials',
-        });
-      }
+    if (!authenticatedCrewId || !/^[A-Za-z0-9._:-]{1,128}$/.test(authenticatedCrewId)) {
+      this.logger.warn(`Rejected unauthenticated or malformed /location socket ${client.id}`);
       client.disconnect(true);
       return;
     }
 
-    // 4. Attach identity to socket session & track active connection
     client.data.crewId = authenticatedCrewId;
     client.data.authenticated = true;
     this.trackCrewSocket(authenticatedCrewId, client.id);
-
-    this.logger.log(
-      `Crew member connected  | crewId: ${authenticatedCrewId} | socketId: ${client.id}`,
-    );
+    this.logger.log(`Crew identity bound to /location socket ${client.id}`);
   }
 
   handleDisconnect(client: Socket) {
@@ -170,15 +188,11 @@ export class LocationGateway
     }
 
     const crewId =
-      client.data?.crewId ||
-      dto.crewId ||
-      this.socketCrewMap.get(client.id);
+      client.data?.crewId || this.socketCrewMap.get(client.id);
 
-    // Identity check — crewId in payload must match authenticated session identity
-    if (client.data?.crewId && dto.crewId && dto.crewId !== client.data.crewId) {
-      this.logger.warn(
-        `Crew ID mismatch: session=${client.data.crewId}, payload=${dto.crewId}. Rejecting ping.`,
-      );
+    // The connection identity is authoritative. A payload can never select another Redis member.
+    if (!crewId || typeof dto.crewId !== 'string' || dto.crewId !== crewId) {
+      this.logger.warn(`Rejected location identity mismatch on socket ${client.id}`);
       client.emit('location:error', {
         message: 'Crew identity mismatch between socket session and payload',
       });
@@ -210,18 +224,28 @@ export class LocationGateway
       // 1. Updates Redis GEO (longitude first, latitude second) and sets 15-second TTL heartbeat
       await this.redisService.updateDriverLocation(crewId, latitude, longitude);
 
-      // 2. Bridge: if on an active job, forward position to TrackingGateway room subscribers
-      if (dto.jobId && this.eventEmitter) {
-        const broadcast: CrewLocationBroadcastDto = {
-          jobId: dto.jobId,
-          crewId,
-          latitude,
-          longitude,
-          heading: dto.heading,
-          speed: dto.speed,
-          timestamp: dto.timestamp || new Date().toISOString(),
-        };
-        this.eventEmitter.emit(JOB_LOCATION_UPDATE_EVENT, broadcast);
+      // 2. A crew location can only be broadcast into a booking room after the
+      // core backend confirms that this user is the assigned crew member.
+      let trackingStatus: 'not_requested' | 'forwarded' | 'not_authorized' = 'not_requested';
+      if (dto.jobId && this.eventEmitter && (client.data.role === 'DRIVER' || client.data.role === 'MECHANIC')) {
+        const mayBroadcast = await this.trackingService.canAccessJob(client, dto.jobId, true);
+        if (mayBroadcast) {
+          const broadcast: CrewLocationBroadcastDto = {
+            jobId: dto.jobId,
+            crewId,
+            latitude,
+            longitude,
+            heading: dto.heading,
+            speed: dto.speed,
+            timestamp: dto.timestamp || new Date().toISOString(),
+          };
+          this.eventEmitter.emit(JOB_LOCATION_UPDATE_EVENT, broadcast);
+          trackingStatus = 'forwarded';
+        } else {
+          trackingStatus = 'not_authorized';
+        }
+      } else if (dto.jobId) {
+        trackingStatus = 'not_authorized';
       }
 
       // 3. Emit matching simulator event
@@ -231,6 +255,7 @@ export class LocationGateway
         latitude,
         longitude,
         timestamp: dto.timestamp || new Date().toISOString(),
+        trackingStatus,
       });
 
       // 4. Return spec-compliant acknowledgment receipt for direct callback
