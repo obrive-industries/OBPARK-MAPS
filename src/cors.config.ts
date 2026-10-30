@@ -17,7 +17,7 @@ export function corsOrigin(
     .filter(Boolean);
   const allowed = new Set(configured);
 
-  if (process.env.NODE_ENV !== 'production') {
+  if (process.env.NODE_ENV === 'development' || process.env.NODE_ENV === 'test') {
     allowed.add('http://localhost:3000');
     allowed.add('http://localhost:3001');
     allowed.add('http://localhost:3002');
