@@ -89,13 +89,13 @@ describe('TrackingService security', () => {
   it('authorizes a booking only when the core API returns the exact requested booking', async () => {
     (axios.get as jest.Mock).mockResolvedValue({
       status: 200,
-      data: { success: true, data: { id: 'booking-123' } },
+      data: { success: true, data: { id: '123e4567-e89b-42d3-a456-426614174000' } },
     });
     const client = makeSocket();
 
-    expect(await service.canAccessJob(client, 'booking-123')).toBe(true);
+    expect(await service.canAccessJob(client, '123e4567-e89b-42d3-a456-426614174000')).toBe(true);
     expect(axios.get).toHaveBeenCalledWith(
-      'http://localhost:4000/bookings/booking-123',
+      'http://localhost:4000/bookings/123e4567-e89b-42d3-a456-426614174000',
       expect.objectContaining({
         headers: { Authorization: `Bearer ${token}` },
         timeout: 1000,
@@ -110,29 +110,29 @@ describe('TrackingService security', () => {
       data: { message: 'Forbidden' },
     });
 
-    expect(await service.canAccessJob(makeSocket(), 'booking-123')).toBe(false);
+    expect(await service.canAccessJob(makeSocket(), '123e4567-e89b-42d3-a456-426614174000')).toBe(false);
   });
 
   it('fails closed when the core API response is for a different booking', async () => {
     (axios.get as jest.Mock).mockResolvedValue({
       status: 200,
-      data: { success: true, data: { id: 'another-booking' } },
+      data: { success: true, data: { id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' } },
     });
 
-    expect(await service.canAccessJob(makeSocket(), 'booking-123')).toBe(false);
+    expect(await service.canAccessJob(makeSocket(), '123e4567-e89b-42d3-a456-426614174000')).toBe(false);
   });
 
   it('requires assigned crew role before forwarding a location event', async () => {
     const client = makeSocket('CUSTOMER');
 
-    expect(await service.canAccessJob(client, 'booking-123', true)).toBe(false);
+    expect(await service.canAccessJob(client, '123e4567-e89b-42d3-a456-426614174000', true)).toBe(false);
     expect(axios.get).not.toHaveBeenCalled();
   });
 
   it('fails closed when the core API URL is not configured', async () => {
     configService.get.mockReturnValue(undefined);
 
-    expect(await service.canAccessJob(makeSocket(), 'booking-123')).toBe(false);
+    expect(await service.canAccessJob(makeSocket(), '123e4567-e89b-42d3-a456-426614174000')).toBe(false);
     expect(axios.get).not.toHaveBeenCalled();
   });
 
@@ -144,7 +144,7 @@ describe('TrackingService security', () => {
     const client = makeSocket();
 
     await expect(
-      service.joinJob(client, { jobId: 'booking-123' }),
+      service.joinJob(client, { jobId: '123e4567-e89b-42d3-a456-426614174000' }),
     ).rejects.toBeInstanceOf(WsException);
     expect(client.join).not.toHaveBeenCalled();
   });
