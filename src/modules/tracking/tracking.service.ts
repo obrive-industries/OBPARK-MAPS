@@ -1,95 +1,179 @@
 import { Injectable, Logger } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import { WsException } from '@nestjs/websockets';
+import axios from 'axios';
 import { Socket } from 'socket.io';
 import { JoinJobDto, roomForJob } from './dto/join-job.dto';
-import { CrewLocationBroadcastDto, JobStatusBroadcastDto } from './dto/crew-location-broadcast.dto';
+import {
+  CrewLocationBroadcastDto,
+  JobStatusBroadcastDto,
+} from './dto/crew-location-broadcast.dto';
+
+const TRACKING_ROLES = new Set(['CUSTOMER', 'DRIVER', 'MECHANIC']);
+const CREW_ROLES = new Set(['DRIVER', 'MECHANIC']);
+
+type BookingLookupResponse = {
+  success?: boolean;
+  data?: { id?: string };
+};
 
 @Injectable()
 export class TrackingService {
   private readonly logger = new Logger(TrackingService.name);
-  private warnedNoAuth = false;
 
-  constructor(private readonly jwtService: JwtService) {}
+  constructor(
+    private readonly jwtService: JwtService,
+    private readonly configService: ConfigService,
+  ) {}
 
-  /**
-   * Check 1: who is connecting. Verifies the login token locally with JWT_ACCESS_SECRET
-   * and stores the user on the socket. Returns false if the token is missing or invalid.
-   * The app sends the token as io(url, { auth: { token } }) or an "Authorization: Bearer <token>" header.
-   */
+  /** Verify the same HS256 access-token format issued by obpark-backend. */
   async authenticate(client: Socket): Promise<boolean> {
     const header = client.handshake.headers.authorization;
-    const token =
-      (client.handshake.auth?.token as string | undefined) ??
-      (header?.startsWith('Bearer ') ? header.slice(7) : undefined);
+    const headerToken =
+      typeof header === 'string'
+        ? header.match(/^Bearer\s+(.+)$/i)?.[1]
+        : undefined;
+    const authToken = client.handshake.auth?.token;
+    const token = typeof authToken === 'string' && authToken.trim()
+      ? authToken.trim()
+      : headerToken;
+
     if (!token) return false;
 
     try {
-      const payload = await this.jwtService.verifyAsync<Record<string, unknown>>(token);
-      // TODO(confirm): which claim holds the user ID in obpark-backend tokens. Accepting sub, userId or id for now.
-      const userId = payload.sub ?? payload.userId ?? payload.id;
-      if (userId === undefined || userId === null || userId === '') return false;
+      const payload = await this.jwtService.verifyAsync<Record<string, unknown>>(
+        token,
+        { algorithms: ['HS256'] },
+      );
+      const userId = payload.sub;
+      const role = payload.role;
+      if (
+        typeof userId !== 'string' ||
+        !userId.trim() ||
+        typeof role !== 'string' ||
+        !TRACKING_ROLES.has(role) ||
+        (payload.token_use !== undefined && payload.token_use !== 'access')
+      ) {
+        return false;
+      }
 
-      client.data.userId = String(userId);
-      client.data.role = typeof payload.role === 'string' ? payload.role : undefined;
+      client.data.userId = userId;
+      client.data.role = role;
+      client.data.accessToken = token;
       return true;
     } catch {
-      return false; // bad signature, expired, or malformed
+      return false;
     }
   }
 
   async joinJob(client: Socket, dto: JoinJobDto) {
     if (!(await this.canAccessJob(client, dto.jobId))) {
-      throw new WsException({ message: 'Not authorized to track this job' });
+      throw new WsException({ message: 'Not authorized to track this booking' });
     }
 
     const room = roomForJob(dto.jobId);
     await client.join(room);
-    this.logger.log(`Socket ${client.id} joined ${room}`);
+    this.logger.log(`Authorized user joined tracking room ${room}`);
 
-    return { jobId: dto.jobId, room, status: 'subscribed' as const, timestamp: new Date().toISOString() };
-  }
-
-  async leaveJob(client: Socket, jobId: string) {
-    const room = roomForJob(jobId);
-    const wasMember = client.rooms.has(room);
-    await client.leave(room);
-    this.logger.log(`Socket ${client.id} left ${room} (wasMember=${wasMember})`);
-
-    return { jobId, room, status: 'unsubscribed' as const, wasMember, timestamp: new Date().toISOString() };
-  }
-
-  /** Copies only the allowed fields, so extra properties on the internal event never reach customers. */
-  toBroadcast(e: CrewLocationBroadcastDto): CrewLocationBroadcastDto {
     return {
-      jobId: e.jobId,
-      crewId: e.crewId,
-      latitude: e.latitude,
-      longitude: e.longitude,
-      heading: e.heading,
-      speed: e.speed,
-      timestamp: e.timestamp,
+      jobId: dto.jobId,
+      room,
+      status: 'subscribed' as const,
+      timestamp: new Date().toISOString(),
     };
   }
 
-  /** Copies only the spec fields for `tracking:job_status`. */
-  toStatusBroadcast(e: JobStatusBroadcastDto): JobStatusBroadcastDto {
-    return { jobId: e.jobId, status: e.status, timestamp: e.timestamp };
+  async leaveJob(client: Socket, jobId: string) {
+    if (!/^[A-Za-z0-9_-]{1,64}$/.test(jobId)) {
+      throw new WsException({ message: 'Invalid booking ID' });
+    }
+    const room = roomForJob(jobId);
+    const wasMember = client.rooms.has(room);
+    await client.leave(room);
+
+    return {
+      jobId,
+      room,
+      status: 'unsubscribed' as const,
+      wasMember,
+      timestamp: new Date().toISOString(),
+    };
   }
 
   /**
-   * Check 2: may this user track this job?
-   * TODO(auth): job ownership is NOT checked yet. Add the core-backend ownership call here once agreed.
+   * Access is checked against obpark-backend's GET /bookings/:id endpoint.
+   * That endpoint returns a booking only to its customer or assigned crew member.
+   * Fail closed on missing configuration, timeout, HTTP errors, or malformed responses.
    */
-  private async canAccessJob(client: Socket, _jobId: string): Promise<boolean> {
-    // Defensive: Check 1 in the gateway middleware should already guarantee this.
-    if (!client.data.userId) return false;
-
-    // Check 2 (job ownership) is not built yet: every logged-in user may join any job.
-    if (!this.warnedNoAuth) {
-      this.logger.warn('Job ownership is NOT checked yet: any logged-in user can join any job (TrackingService.canAccessJob)');
-      this.warnedNoAuth = true;
+  async canAccessJob(
+    client: Socket,
+    bookingId: string,
+    requireCrew = false,
+  ): Promise<boolean> {
+    if (
+      !client.data?.userId ||
+      typeof client.data?.accessToken !== 'string' ||
+      !TRACKING_ROLES.has(client.data?.role)
+    ) {
+      return false;
     }
-    return true;
+    if (requireCrew && !CREW_ROLES.has(client.data.role)) return false;
+    if (!/^[A-Za-z0-9_-]{1,64}$/.test(bookingId)) return false;
+
+    const baseUrl = this.configService.get<string>('CORE_API_BASE_URL')?.trim();
+    if (!baseUrl) {
+      this.logger.error('CORE_API_BASE_URL is not configured; denying tracking access.');
+      return false;
+    }
+
+    const timeoutValue = Number(this.configService.get<string>('CORE_API_TIMEOUT_MS') ?? 3000);
+    const timeout = Number.isInteger(timeoutValue) && timeoutValue >= 500 && timeoutValue <= 10000
+      ? timeoutValue
+      : 3000;
+
+    try {
+      const response = await axios.get<BookingLookupResponse>(
+        `${baseUrl.replace(/\/+$/, '')}/bookings/${encodeURIComponent(bookingId)}`,
+        {
+          headers: { Authorization: `Bearer ${client.data.accessToken}` },
+          timeout,
+          maxRedirects: 0,
+          validateStatus: () => true,
+        },
+      );
+
+      return (
+        response.status >= 200 &&
+        response.status < 300 &&
+        response.data?.success === true &&
+        response.data?.data?.id === bookingId
+      );
+    } catch (error) {
+      this.logger.warn(
+        `Booking authorization service unavailable; tracking access denied (${axios.isAxiosError(error) ? error.code ?? error.response?.status ?? 'upstream_error' : 'request_error'}).`,
+      );
+      return false;
+    }
+  }
+
+  toBroadcast(event: CrewLocationBroadcastDto): CrewLocationBroadcastDto {
+    return {
+      jobId: event.jobId,
+      crewId: event.crewId,
+      latitude: event.latitude,
+      longitude: event.longitude,
+      heading: event.heading,
+      speed: event.speed,
+      timestamp: event.timestamp,
+    };
+  }
+
+  toStatusBroadcast(event: JobStatusBroadcastDto): JobStatusBroadcastDto {
+    return {
+      jobId: event.jobId,
+      status: event.status,
+      timestamp: event.timestamp,
+    };
   }
 }
