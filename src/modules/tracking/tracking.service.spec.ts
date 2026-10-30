@@ -1,6 +1,7 @@
 import { WsException } from '@nestjs/websockets';
 import { ConfigService } from '@nestjs/config';
 import axios from 'axios';
+import * as jwt from 'jsonwebtoken';
 import { TrackingService } from './tracking.service';
 import { Socket } from 'socket.io';
 
@@ -44,7 +45,7 @@ describe('TrackingService security', () => {
   });
 
   it('accepts only backend HS256 access tokens with supported roles and stores the caller token', async () => {
-    const signedToken = require('jsonwebtoken').sign(
+    const signedToken = jwt.sign(
       { sub: 'user-123', role: 'CUSTOMER' },
       'maps-test-secret-012345678901234567890',
       { algorithm: 'HS256', expiresIn: '1h' },
@@ -60,7 +61,7 @@ describe('TrackingService security', () => {
   });
 
   it('rejects internal simulator tokens from the customer tracking namespace', async () => {
-    const internalToken = require('jsonwebtoken').sign(
+    const internalToken = jwt.sign(
       { sub: 'simulator', role: 'internal' },
       'maps-test-secret-012345678901234567890',
       { algorithm: 'HS256', expiresIn: '1h' },
@@ -71,7 +72,7 @@ describe('TrackingService security', () => {
   });
 
   it('rejects refresh tokens and malformed role claims', async () => {
-    const refreshToken = require('jsonwebtoken').sign(
+    const refreshToken = jwt.sign(
       { sub: 'user-123', role: 'CUSTOMER', token_use: 'refresh' },
       'maps-test-secret-012345678901234567890',
       { algorithm: 'HS256', expiresIn: '1h' },
