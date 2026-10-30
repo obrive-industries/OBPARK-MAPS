@@ -62,6 +62,9 @@ export class InternalAuthGuard implements CanActivate {
       }
       return true;
     } catch (err) {
+      if (err instanceof UnauthorizedException) {
+        throw err;
+      }
       if (err instanceof jwt.TokenExpiredError) {
         throw new UnauthorizedException('Token has expired');
       }
