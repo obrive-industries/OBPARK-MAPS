@@ -1,0 +1,151 @@
+import { WsException } from '@nestjs/websockets';
+import { JwtService } from '@nestjs/jwt';
+import { ConfigService } from '@nestjs/config';
+import axios from 'axios';
+import { TrackingService } from './tracking.service';
+import { Socket } from 'socket.io';
+
+jest.mock('axios', () => ({
+  __esModule: true,
+  default: {
+    get: jest.fn(),
+    isAxiosError: jest.fn(() => false),
+  },
+}));
+
+describe('TrackingService security', () => {
+  let service: TrackingService;
+  let jwtService: { verifyAsync: jest.Mock };
+  let configService: { get: jest.Mock };
+
+  const token = 'signed-access-token';
+  const makeSocket = (role = 'CUSTOMER'): Socket =>
+    ({
+      id: 'socket-1',
+      handshake: {
+        auth: { token },
+        headers: {},
+      },
+      data: { userId: 'user-123', role, accessToken: token },
+      rooms: new Set<string>(),
+      join: jest.fn(),
+      leave: jest.fn(),
+    }) as unknown as Socket;
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    jwtService = {
+      verifyAsync: jest.fn().mockResolvedValue({
+        sub: 'user-123',
+        role: 'CUSTOMER',
+      }),
+    };
+    configService = {
+      get: jest.fn((key: string) => {
+        if (key === 'CORE_API_BASE_URL') return 'http://localhost:4000';
+        if (key === 'CORE_API_TIMEOUT_MS') return '1000';
+        return undefined;
+      }),
+    };
+    service = new TrackingService(
+      jwtService as unknown as JwtService,
+      configService as unknown as ConfigService,
+    );
+  });
+
+  it('accepts only backend HS256 access tokens with supported roles and stores the caller token', async () => {
+    const client = makeSocket();
+    const accepted = await service.authenticate(client);
+
+    expect(accepted).toBe(true);
+    expect(jwtService.verifyAsync).toHaveBeenCalledWith(token, {
+      algorithms: ['HS256'],
+    });
+    expect(client.data.userId).toBe('user-123');
+    expect(client.data.role).toBe('CUSTOMER');
+    expect(client.data.accessToken).toBe(token);
+  });
+
+  it('rejects internal simulator tokens from the customer tracking namespace', async () => {
+    jwtService.verifyAsync.mockResolvedValue({
+      sub: 'simulator',
+      role: 'internal',
+    });
+
+    const client = makeSocket('INTERNAL');
+    expect(await service.authenticate(client)).toBe(false);
+  });
+
+  it('rejects refresh tokens and malformed role claims', async () => {
+    jwtService.verifyAsync.mockResolvedValue({
+      sub: 'user-123',
+      role: 'CUSTOMER',
+      token_use: 'refresh',
+    });
+
+    expect(await service.authenticate(makeSocket())).toBe(false);
+  });
+
+  it('authorizes a booking only when the core API returns the exact requested booking', async () => {
+    (axios.get as jest.Mock).mockResolvedValue({
+      status: 200,
+      data: { success: true, data: { id: 'booking-123' } },
+    });
+    const client = makeSocket();
+
+    expect(await service.canAccessJob(client, 'booking-123')).toBe(true);
+    expect(axios.get).toHaveBeenCalledWith(
+      'http://localhost:4000/bookings/booking-123',
+      expect.objectContaining({
+        headers: { Authorization: `Bearer ${token}` },
+        timeout: 1000,
+        maxRedirects: 0,
+      }),
+    );
+  });
+
+  it('fails closed when the core API denies booking access', async () => {
+    (axios.get as jest.Mock).mockResolvedValue({
+      status: 403,
+      data: { message: 'Forbidden' },
+    });
+
+    expect(await service.canAccessJob(makeSocket(), 'booking-123')).toBe(false);
+  });
+
+  it('fails closed when the core API response is for a different booking', async () => {
+    (axios.get as jest.Mock).mockResolvedValue({
+      status: 200,
+      data: { success: true, data: { id: 'another-booking' } },
+    });
+
+    expect(await service.canAccessJob(makeSocket(), 'booking-123')).toBe(false);
+  });
+
+  it('requires assigned crew role before forwarding a location event', async () => {
+    const client = makeSocket('CUSTOMER');
+
+    expect(await service.canAccessJob(client, 'booking-123', true)).toBe(false);
+    expect(axios.get).not.toHaveBeenCalled();
+  });
+
+  it('fails closed when the core API URL is not configured', async () => {
+    configService.get.mockReturnValue(undefined);
+
+    expect(await service.canAccessJob(makeSocket(), 'booking-123')).toBe(false);
+    expect(axios.get).not.toHaveBeenCalled();
+  });
+
+  it('does not join a room when booking ownership cannot be confirmed', async () => {
+    (axios.get as jest.Mock).mockResolvedValue({
+      status: 404,
+      data: { success: false },
+    });
+    const client = makeSocket();
+
+    await expect(
+      service.joinJob(client, { jobId: 'booking-123' }),
+    ).rejects.toBeInstanceOf(WsException);
+    expect(client.join).not.toHaveBeenCalled();
+  });
+});
