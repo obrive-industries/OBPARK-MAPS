@@ -1,6 +1,6 @@
 import { Injectable, OnModuleInit, OnModuleDestroy, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import Redis from 'ioredis';
+import Redis, { RedisOptions } from 'ioredis';
 
 @Injectable()
 export class RedisService implements OnModuleInit, OnModuleDestroy {
@@ -15,20 +15,26 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
     const port = this.configService.get<number>('REDIS_PORT', 6379);
     const password = this.configService.get<string>('REDIS_PASSWORD');
 
+    const redisOptions: RedisOptions = {
+      connectTimeout: 5000,
+      commandTimeout: 5000,
+      maxRetriesPerRequest: 2,
+      enableReadyCheck: true,
+      retryStrategy: (times) => Math.min(times * 100, 3000),
+    };
+
     if (redisUrl) {
-      this.client = new Redis(redisUrl, {
-        retryStrategy: (times) => Math.min(times * 100, 3000),
-      });
-      this.logger.log(` Connecting to Redis via REDIS_URL configuration`);
+      this.client = new Redis(redisUrl, redisOptions);
+      this.logger.log('Connecting to Redis via REDIS_URL configuration');
     } else {
       this.client = new Redis({
+        ...redisOptions,
         host,
         port,
         password: password || undefined,
         lazyConnect: false,
-        retryStrategy: (times) => Math.min(times * 100, 3000),
       });
-      this.logger.log(` Connected to Redis In-Memory Engine at ${host}:${port}`);
+      this.logger.log(`Connecting to Redis at ${host}:${port}`);
     }
 
     this.client.on('connect', () => {
@@ -58,11 +64,17 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
    */
   async updateDriverLocation(crewId: string, latitude: number, longitude: number): Promise<void> {
     const geoKey = 'crew:geo:locations';
-    // GEOADD key longitude latitude member
-    await this.client.geoadd(geoKey, longitude, latitude, crewId);
+    // Keep coordinate and heartbeat updates in one Redis transaction so the
+    // dispatch index cannot be refreshed without its corresponding heartbeat.
+    const result = await this.client
+      .multi()
+      .geoadd(geoKey, longitude, latitude, crewId)
+      .set(`crew:heartbeat:${crewId}`, 'online', 'EX', 15)
+      .exec();
 
-    // Set a 15-second heartbeat key with TTL (auto-cleans if driver turns off phone)
-    await this.client.set(`crew:heartbeat:${crewId}`, 'online', 'EX', 15);
+    if (!result || result.some(([error]) => error)) {
+      throw new Error('Redis failed to persist the location and heartbeat atomically.');
+    }
   }
 
   /**
@@ -115,7 +127,14 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
    * Removes an offline driver from the Redis GEO index immediately
    */
   async removeDriverLocation(crewId: string): Promise<void> {
-    await this.client.zrem('crew:geo:locations', crewId);
-    await this.client.del(`crew:heartbeat:${crewId}`);
+    const result = await this.client
+      .multi()
+      .zrem('crew:geo:locations', crewId)
+      .del(`crew:heartbeat:${crewId}`)
+      .exec();
+
+    if (!result || result.some(([error]) => error)) {
+      throw new Error('Redis failed to remove the crew location and heartbeat atomically.');
+    }
   }
 }
