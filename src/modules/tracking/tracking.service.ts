@@ -1,6 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { JwtService } from '@nestjs/jwt';
+import * as jwt from 'jsonwebtoken';
 import { WsException } from '@nestjs/websockets';
 import axios from 'axios';
 import { Socket } from 'socket.io';
@@ -22,10 +22,7 @@ type BookingLookupResponse = {
 export class TrackingService {
   private readonly logger = new Logger(TrackingService.name);
 
-  constructor(
-    private readonly jwtService: JwtService,
-    private readonly configService: ConfigService,
-  ) {}
+  constructor(private readonly configService: ConfigService) {}
 
   /** Verify the same HS256 access-token format issued by obpark-backend. */
   async authenticate(client: Socket): Promise<boolean> {
@@ -42,10 +39,11 @@ export class TrackingService {
     if (!token) return false;
 
     try {
-      const payload = await this.jwtService.verifyAsync<Record<string, unknown>>(
-        token,
-        { algorithms: ['HS256'] },
-      );
+      const secret = this.configService.get<string>('JWT_ACCESS_SECRET');
+      if (!secret) return false;
+      const payload = jwt.verify(token, secret, {
+        algorithms: ['HS256'],
+      }) as jwt.JwtPayload;
       const userId = payload.sub;
       const role = payload.role;
       if (
