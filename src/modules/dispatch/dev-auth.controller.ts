@@ -24,9 +24,9 @@ export class DevAuthController {
   @Post('token')
   generateDevToken() {
     const nodeEnv = process.env.NODE_ENV || 'development';
-    if (nodeEnv === 'production') {
+    if (nodeEnv !== 'development') {
       this.logger.warn('Attempted to call /dev/token in production environment. Request blocked.');
-      throw new ForbiddenException('Dev token endpoint is strictly disabled in production environments');
+      throw new ForbiddenException('Dev token endpoint is available only when NODE_ENV=development');
     }
 
     const secret = this.configService.get<string>('JWT_ACCESS_SECRET');
