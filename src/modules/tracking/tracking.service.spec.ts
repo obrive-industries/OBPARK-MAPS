@@ -1,5 +1,4 @@
 import { WsException } from '@nestjs/websockets';
-import { JwtService } from '@nestjs/jwt';
 import { ConfigService } from '@nestjs/config';
 import axios from 'axios';
 import { TrackingService } from './tracking.service';
@@ -15,7 +14,6 @@ jest.mock('axios', () => ({
 
 describe('TrackingService security', () => {
   let service: TrackingService;
-  let jwtService: { verifyAsync: jest.Mock };
   let configService: { get: jest.Mock };
 
   const token = 'signed-access-token';
@@ -34,56 +32,53 @@ describe('TrackingService security', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
-    jwtService = {
-      verifyAsync: jest.fn().mockResolvedValue({
-        sub: 'user-123',
-        role: 'CUSTOMER',
-      }),
-    };
     configService = {
       get: jest.fn((key: string) => {
         if (key === 'CORE_API_BASE_URL') return 'http://localhost:4000';
+        if (key === 'JWT_ACCESS_SECRET') return 'maps-test-secret-012345678901234567890';
         if (key === 'CORE_API_TIMEOUT_MS') return '1000';
         return undefined;
       }),
     };
-    service = new TrackingService(
-      jwtService as unknown as JwtService,
-      configService as unknown as ConfigService,
-    );
+    service = new TrackingService(configService as unknown as ConfigService);
   });
 
   it('accepts only backend HS256 access tokens with supported roles and stores the caller token', async () => {
+    const signedToken = require('jsonwebtoken').sign(
+      { sub: 'user-123', role: 'CUSTOMER' },
+      'maps-test-secret-012345678901234567890',
+      { algorithm: 'HS256', expiresIn: '1h' },
+    );
     const client = makeSocket();
+    client.handshake.auth.token = signedToken;
     const accepted = await service.authenticate(client);
 
     expect(accepted).toBe(true);
-    expect(jwtService.verifyAsync).toHaveBeenCalledWith(token, {
-      algorithms: ['HS256'],
-    });
     expect(client.data.userId).toBe('user-123');
     expect(client.data.role).toBe('CUSTOMER');
-    expect(client.data.accessToken).toBe(token);
+    expect(client.data.accessToken).toBe(signedToken);
   });
 
   it('rejects internal simulator tokens from the customer tracking namespace', async () => {
-    jwtService.verifyAsync.mockResolvedValue({
-      sub: 'simulator',
-      role: 'internal',
-    });
-
+    const internalToken = require('jsonwebtoken').sign(
+      { sub: 'simulator', role: 'internal' },
+      'maps-test-secret-012345678901234567890',
+      { algorithm: 'HS256', expiresIn: '1h' },
+    );
     const client = makeSocket('INTERNAL');
+    client.handshake.auth.token = internalToken;
     expect(await service.authenticate(client)).toBe(false);
   });
 
   it('rejects refresh tokens and malformed role claims', async () => {
-    jwtService.verifyAsync.mockResolvedValue({
-      sub: 'user-123',
-      role: 'CUSTOMER',
-      token_use: 'refresh',
-    });
-
-    expect(await service.authenticate(makeSocket())).toBe(false);
+    const refreshToken = require('jsonwebtoken').sign(
+      { sub: 'user-123', role: 'CUSTOMER', token_use: 'refresh' },
+      'maps-test-secret-012345678901234567890',
+      { algorithm: 'HS256', expiresIn: '1h' },
+    );
+    const client = makeSocket();
+    client.handshake.auth.token = refreshToken;
+    expect(await service.authenticate(client)).toBe(false);
   });
 
   it('authorizes a booking only when the core API returns the exact requested booking', async () => {
