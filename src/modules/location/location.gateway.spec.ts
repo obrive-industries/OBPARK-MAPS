@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { LocationGateway } from './location.gateway';
 import { RedisService } from '../../redis/redis.service';
+import { TrackingService } from '../tracking/tracking.service';
 import { LocationPingDto } from './dto/location-ping.dto';
 import { validate } from 'class-validator';
 import { plainToInstance } from 'class-transformer';
@@ -12,6 +13,7 @@ describe('LocationGateway Unit Tests', () => {
   let gateway: LocationGateway;
   let redisServiceMock: Partial<RedisService>;
   let configServiceMock: Partial<ConfigService>;
+  let trackingServiceMock: Partial<TrackingService>;
 
   const TEST_SECRET = 'test-jwt-secret-xyz-123456789012';
 
@@ -19,6 +21,10 @@ describe('LocationGateway Unit Tests', () => {
     redisServiceMock = {
       updateDriverLocation: jest.fn().mockResolvedValue(undefined),
       removeDriverLocation: jest.fn().mockResolvedValue(undefined),
+    };
+
+    trackingServiceMock = {
+      canAccessJob: jest.fn().mockResolvedValue(true),
     };
 
     configServiceMock = {
@@ -34,6 +40,7 @@ describe('LocationGateway Unit Tests', () => {
         { provide: RedisService, useValue: redisServiceMock },
         { provide: ConfigService, useValue: configServiceMock },
         { provide: EventEmitter2, useValue: { emit: jest.fn() } },
+        { provide: TrackingService, useValue: trackingServiceMock },
       ],
     }).compile();
 
@@ -54,7 +61,7 @@ describe('LocationGateway Unit Tests', () => {
   describe('Connection & Handshake Authentication', () => {
     it('should authenticate client with valid JWT in handshake auth token', () => {
       const token = jwt.sign(
-        { sub: 'crew_conn_01', crewId: 'crew_conn_01', role: 'driver' },
+        { sub: 'crew_conn_01', crewId: 'crew_conn_01', role: 'DRIVER' },
         TEST_SECRET,
         { algorithm: 'HS256', expiresIn: '1h' },
       );
@@ -78,7 +85,7 @@ describe('LocationGateway Unit Tests', () => {
 
     it('should authenticate client with Bearer token in handshake headers', () => {
       const token = jwt.sign(
-        { sub: 'crew_conn_02', role: 'driver' },
+        { sub: 'crew_conn_02', role: 'MECHANIC' },
         TEST_SECRET,
         { algorithm: 'HS256', expiresIn: '1h' },
       );
@@ -143,6 +150,39 @@ describe('LocationGateway Unit Tests', () => {
       } finally {
         process.env.NODE_ENV = originalEnv;
       }
+    });
+
+    it('should reject a customer access token on the location namespace', () => {
+      const token = jwt.sign(
+        { sub: 'customer_01', role: 'CUSTOMER' },
+        TEST_SECRET,
+        { algorithm: 'HS256', expiresIn: '1h' },
+      );
+      const clientMock: any = {
+        id: 'socket_customer',
+        handshake: { auth: { token }, headers: {}, query: { crewId: 'spoofed_crew' } },
+        data: {},
+        disconnect: jest.fn(),
+      };
+
+      gateway.handleConnection(clientMock);
+
+      expect(clientMock.disconnect).toHaveBeenCalledWith(true);
+      expect(clientMock.data.crewId).toBeUndefined();
+    });
+
+    it('should not fall back to a query crewId when a supplied JWT is invalid', () => {
+      const clientMock: any = {
+        id: 'socket_bad_token_with_query',
+        handshake: { auth: { token: 'invalid.jwt.token' }, headers: {}, query: { crewId: 'spoofed_crew' } },
+        data: {},
+        disconnect: jest.fn(),
+      };
+
+      gateway.handleConnection(clientMock);
+
+      expect(clientMock.disconnect).toHaveBeenCalledWith(true);
+      expect(clientMock.data.crewId).toBeUndefined();
     });
   });
 
@@ -250,7 +290,7 @@ describe('LocationGateway Unit Tests', () => {
     it('should reject ping with invalid latitude without updating Redis', async () => {
       const clientMock: any = {
         id: 'sock_ping_bad_lat',
-        data: {},
+        data: { crewId: 'driver_bad_lat' },
         emit: jest.fn(),
       };
 
@@ -274,7 +314,7 @@ describe('LocationGateway Unit Tests', () => {
     it('should reject ping with invalid longitude without updating Redis', async () => {
       const clientMock: any = {
         id: 'sock_ping_bad_lon',
-        data: {},
+        data: { crewId: 'driver_bad_lon' },
         emit: jest.fn(),
       };
 
@@ -387,8 +427,8 @@ describe('LocationGateway Unit Tests', () => {
 
   describe('handleDisconnect & Multi-Socket Lifecycle', () => {
     it('should handle multi-socket connections safely without deleting active presence', async () => {
-      const client1: any = { id: 'sock_multi_1', data: {}, emit: jest.fn() };
-      const client2: any = { id: 'sock_multi_2', data: {}, emit: jest.fn() };
+      const client1: any = { id: 'sock_multi_1', data: { crewId: 'crew_multi_tab' }, emit: jest.fn() };
+      const client2: any = { id: 'sock_multi_2', data: { crewId: 'crew_multi_tab' }, emit: jest.fn() };
 
       // Both sockets ping for the same crew
       await gateway.handleLocationPing(client1, {
