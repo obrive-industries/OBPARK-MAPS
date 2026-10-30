@@ -513,7 +513,7 @@ describe('InternalAuthGuard — authentication', () => {
     const guard = new InternalAuthGuard(configService as any);
     const token = jwt.sign({ sub: 'internal-service' }, TEST_SECRET, { expiresIn: '1h' });
     expect(() => guard.canActivate(buildContext(`Bearer ${token}`))).toThrow(
-      'Server misconfiguration: JWT secret not set',
+      'Simulator authentication is not configured',
     );
   });
 });
