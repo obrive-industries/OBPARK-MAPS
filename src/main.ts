@@ -8,6 +8,21 @@ async function bootstrap() {
 
   const app = await NestFactory.create(AppModule);
   const logger = new Logger('RealTimeMapsBootstrap');
+  const express = app.getHttpAdapter().getInstance();
+  if (typeof express?.disable === 'function') express.disable('x-powered-by');
+
+  app.use((_request: unknown, response: {
+    setHeader: (name: string, value: string) => void;
+  }, next: () => void) => {
+    response.setHeader('X-Content-Type-Options', 'nosniff');
+    response.setHeader('X-Frame-Options', 'DENY');
+    response.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    response.setHeader('Permissions-Policy', 'geolocation=(self)');
+    if (process.env.NODE_ENV === 'production') {
+      response.setHeader('Strict-Transport-Security', 'max-age=31536000');
+    }
+    next();
+  });
 
   app.enableCors({
     origin: corsOrigin,
