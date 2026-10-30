@@ -437,7 +437,7 @@
         </div>
         <div class="form-group">
           <label>Active Job ID (Optional)</label>
-          <input type="text" id="driver-job-id" placeholder="job_delhi_501" />
+          <input type="text" id="driver-job-id" placeholder="Booking UUID (optional)" />
         </div>
       </div>
 
@@ -485,7 +485,7 @@
 
       <div class="form-group">
         <label>Job ID to Track</label>
-        <input type="text" id="tracking-job-id" value="job_delhi_501" />
+        <input type="text" id="tracking-job-id" value="" placeholder="Paste booking UUID" />
       </div>
 
       <div class="form-group">
@@ -850,7 +850,7 @@
       const jobId = document.getElementById('tracking-job-id').value.trim();
 
       if (!jobId) {
-        alert('Please specify a Job ID');
+        alert('Please specify a booking UUID');
         return;
       }
 
