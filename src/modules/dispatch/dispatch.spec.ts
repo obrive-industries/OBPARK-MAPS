@@ -412,7 +412,7 @@ describe('InternalAuthGuard — authentication', () => {
   }
 
   it('allows a valid, non-expired token', () => {
-    const token = jwt.sign({ sub: 'customer-user', role: 'CUSTOMER' }, TEST_SECRET, {
+    const token = jwt.sign({ sub: 'simulator-unit', role: 'INTERNAL' }, TEST_SECRET, {
       expiresIn: '1h',
     });
     const guard = buildGuard();
