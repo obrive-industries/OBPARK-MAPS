@@ -44,7 +44,6 @@ import {
   cors: {
     origin: corsOrigin,
     credentials: true,
-    credentials: true,
   },
 })
 export class LocationGateway
