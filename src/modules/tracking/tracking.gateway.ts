@@ -67,7 +67,13 @@ class TrackingWsExceptionFilter implements ExceptionFilter {
       }),
   }),
 )
-@WebSocketGateway({ namespace: '/tracking', cors: { origin: corsOrigin, credentials: true } })
+@WebSocketGateway({
+  namespace: '/tracking',
+  cors: { origin: corsOrigin, credentials: true },
+  maxHttpBufferSize: 1_000_000,
+  pingInterval: 25_000,
+  pingTimeout: 20_000,
+})
 export class TrackingGateway implements OnGatewayInit, OnGatewayConnection, OnGatewayDisconnect {
   @WebSocketServer()
   server: Server;
