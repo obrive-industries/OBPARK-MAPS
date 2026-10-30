@@ -62,7 +62,12 @@ describe('LocationGateway & DispatchEngine — Live Cross-Module Integration', (
     redisService = new RedisService(configService);
     (redisService as any).client = redisClient;
 
-    locationGateway = new LocationGateway(redisService, configService);
+    locationGateway = new LocationGateway(
+      redisService,
+      configService,
+      { emit: jest.fn() } as any,
+      { canAccessJob: jest.fn().mockResolvedValue(true) } as any,
+    );
     dispatchService = new DispatchService(redisService);
     devAuthController = new DevAuthController(configService);
     internalAuthGuard = new InternalAuthGuard(configService);
@@ -170,7 +175,7 @@ describe('LocationGateway & DispatchEngine — Live Cross-Module Integration', (
       createdCrewIds.add(testCrewId);
 
       // Ping location to register
-      const clientMock: any = { id: 'ws_stale_1', data: {}, emit: jest.fn() };
+      const clientMock: any = { id: 'ws_stale_1', data: { crewId: testCrewId }, emit: jest.fn() };
       await locationGateway.handleLocationPing(clientMock, {
         crewId: testCrewId,
         latitude: 28.6304,
@@ -229,7 +234,10 @@ describe('LocationGateway & DispatchEngine — Live Cross-Module Integration', (
 
   describe('Simulator Authentication Flow (DevAuthController & InternalAuthGuard)', () => {
     it('should generate valid dev token and allow dispatch access through InternalAuthGuard', async () => {
-      const tokenResponse = devAuthController.generateDevToken();
+      const originalEnv = process.env.NODE_ENV;
+      process.env.NODE_ENV = 'development';
+      try {
+        const tokenResponse = devAuthController.generateDevToken();
       expect(tokenResponse).toHaveProperty('accessToken');
       expect(tokenResponse.tokenType).toBe('Bearer');
       expect(tokenResponse.expiresIn).toBe(3600);
@@ -255,6 +263,9 @@ describe('LocationGateway & DispatchEngine — Live Cross-Module Integration', (
 
       const canActivate = internalAuthGuard.canActivate(mockContext);
       expect(canActivate).toBe(true);
+      } finally {
+        process.env.NODE_ENV = originalEnv;
+      }
     });
 
     it('should block dev token endpoint when in production mode (NODE_ENV=production)', () => {
