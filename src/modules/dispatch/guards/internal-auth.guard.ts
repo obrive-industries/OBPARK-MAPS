@@ -38,22 +38,32 @@ export class InternalAuthGuard implements CanActivate {
     const environment = process.env.NODE_ENV || 'development';
     const isLocal = environment === 'development' || environment === 'test';
 
-    if (!isLocal) {
-      const key = this.configService.get<string>('MAPS_INTERNAL_API_KEY');
-      if (!key || key.length < 32) {
+    const key = this.configService.get<string>('MAPS_INTERNAL_API_KEY');
+    if (key) {
+      if (!isLocal && key.length < 32) {
         this.logger.error('MAPS_INTERNAL_API_KEY is missing or too short.');
         throw new ServiceUnavailableException('Internal dispatch authentication is not configured');
       }
       const expected = Buffer.from(key, 'utf8');
       const supplied = Buffer.from(token, 'utf8');
-      if (expected.length !== supplied.length || !timingSafeEqual(expected, supplied)) {
+      if (expected.length === supplied.length && timingSafeEqual(expected, supplied)) {
+        return true;
+      }
+    }
+
+    if (!isLocal) {
+      if (key) {
         throw new UnauthorizedException('Invalid service credential');
       }
-      return true;
+      this.logger.error('MAPS_INTERNAL_API_KEY is missing.');
+      throw new ServiceUnavailableException('Internal dispatch authentication is not configured');
     }
 
     const secret = this.configService.get<string>('JWT_ACCESS_SECRET');
     if (!secret) {
+      if (key) {
+        throw new UnauthorizedException('Invalid service credential');
+      }
       this.logger.error('JWT_ACCESS_SECRET is not configured for local simulator authentication.');
       throw new ServiceUnavailableException('Simulator authentication is not configured');
     }
@@ -67,6 +77,9 @@ export class InternalAuthGuard implements CanActivate {
       return true;
     } catch (error) {
       if (error instanceof UnauthorizedException) throw error;
+      if (key) {
+        throw new UnauthorizedException('Invalid service credential');
+      }
       if (error instanceof jwt.TokenExpiredError) {
         throw new UnauthorizedException('Token has expired');
       }

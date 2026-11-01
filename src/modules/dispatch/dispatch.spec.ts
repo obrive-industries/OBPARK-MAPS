@@ -15,6 +15,7 @@ import { ServiceUnavailableException } from '@nestjs/common';
 import { plainToInstance } from 'class-transformer';
 import { FindNearbyCrewDto, NearbyCrewDto } from './dto/find-nearby-crew.dto';
 import { DispatchService } from './dispatch.service';
+import { DevAuthController } from './dev-auth.controller';
 import { InternalAuthGuard } from './guards/internal-auth.guard';
 import * as jwt from 'jsonwebtoken';
 
@@ -284,6 +285,34 @@ describe('DispatchService — geo-radius filtering', () => {
 
     expect(result.candidates.map((c) => c.crewId)).toEqual(['crew_a', 'crew_b', 'crew_c']);
   });
+
+  it('filters heartbeats before sorting and applying the result limit', async () => {
+    const geoEntries: [string, string, [string, string]][] = [
+      ['crew_stale_nearest', '0.100', ['77.2180', '28.6310']],
+      ['crew_active_near', '1.500', ['77.2190', '28.6320']],
+      ['crew_stale_next', '2.000', ['77.2200', '28.6330']],
+      ['crew_active_far', '2.500', ['77.2210', '28.6340']],
+      ['crew_active_farthest', '3.500', ['77.2220', '28.6350']],
+    ];
+    const heartbeats: Record<string, string | null> = {
+      crew_stale_nearest: null,
+      crew_active_near: 'online',
+      crew_stale_next: null,
+      crew_active_far: 'online',
+      crew_active_farthest: 'online',
+    };
+    const { clientMock } = buildMockRedisClient(geoEntries, heartbeats);
+    const service = new DispatchService(buildMockRedisService(clientMock) as any);
+
+    const result = await service.findNearbyCrew(28.6304, 77.2177, 5, 2);
+
+    expect(result.candidates.map((candidate) => candidate.crewId)).toEqual([
+      'crew_active_near',
+      'crew_active_far',
+    ]);
+    expect(result.totalFound).toBe(2);
+    expect(clientMock.call.mock.calls[0]).not.toContain('COUNT');
+  });
 });
 
 
@@ -344,6 +373,16 @@ describe('DispatchService — heartbeat verification', () => {
   it('returns service unavailable instead of an empty success result when GEOSEARCH fails', async () => {
     const { clientMock } = buildMockRedisClient([], {});
     clientMock.call.mockRejectedValueOnce(new Error('Redis unavailable'));
+    const service = new DispatchService(buildMockRedisService(clientMock) as any);
+
+    await expect(
+      service.findNearbyCrew(28.6304, 77.2177, 5, 10),
+    ).rejects.toBeInstanceOf(ServiceUnavailableException);
+  });
+
+  it('returns service unavailable when GEOSEARCH returns an invalid response', async () => {
+    const { clientMock } = buildMockRedisClient([], {});
+    clientMock.call.mockResolvedValueOnce(null);
     const service = new DispatchService(buildMockRedisService(clientMock) as any);
 
     await expect(
@@ -426,7 +465,9 @@ describe('InternalAuthGuard — authentication', () => {
   const TEST_SECRET = 'test-super-secret-key-for-unit-tests';
 
   function buildGuard(secret?: string) {
-    const configService = { get: jest.fn().mockReturnValue(secret ?? TEST_SECRET) };
+    const configService = {
+      get: jest.fn((key: string) => (key === 'JWT_ACCESS_SECRET' ? secret ?? TEST_SECRET : undefined)),
+    };
     return new InternalAuthGuard(configService as any);
   }
 
@@ -443,6 +484,22 @@ describe('InternalAuthGuard — authentication', () => {
     });
     const guard = buildGuard();
     expect(guard.canActivate(buildContext(`Bearer ${token}`))).toBe(true);
+  });
+
+  it('issues a development INTERNAL JWT accepted by the Dispatch guard', () => {
+    const originalEnv = process.env.NODE_ENV;
+    process.env.NODE_ENV = 'development';
+    try {
+      const controller = new DevAuthController({
+        get: jest.fn().mockReturnValue(TEST_SECRET),
+      } as any);
+      const { accessToken } = controller.generateDevToken();
+      const guard = buildGuard();
+
+      expect(guard.canActivate(buildContext(`Bearer ${accessToken}`))).toBe(true);
+    } finally {
+      process.env.NODE_ENV = originalEnv;
+    }
   });
 
   it('rejects application user JWTs for internal nearby-coordinate search', () => {
@@ -468,6 +525,62 @@ describe('InternalAuthGuard — authentication', () => {
       const guard = new InternalAuthGuard(configService as any);
       expect(guard.canActivate(buildContext(`Bearer ${apiKey}`))).toBe(true);
       expect(() => guard.canActivate(buildContext('Bearer invalid'))).toThrow('Invalid service credential');
+      const localJwt = jwt.sign(
+        { sub: 'simulator-unit', role: 'INTERNAL' },
+        TEST_SECRET,
+        { expiresIn: '1h' },
+      );
+      expect(() => guard.canActivate(buildContext(`Bearer ${localJwt}`))).toThrow(
+        'Invalid service credential',
+      );
+    } finally {
+      process.env.NODE_ENV = originalEnv;
+    }
+  });
+
+  it('accepts the configured internal API key in development', () => {
+    const originalEnv = process.env.NODE_ENV;
+    process.env.NODE_ENV = 'development';
+    const apiKey = 'local-internal-api-key';
+    try {
+      const configService = {
+        get: jest.fn((key: string) =>
+          key === 'MAPS_INTERNAL_API_KEY' ? apiKey : undefined,
+        ),
+      };
+      const guard = new InternalAuthGuard(configService as any);
+      expect(guard.canActivate(buildContext(`Bearer ${apiKey}`))).toBe(true);
+      expect(() => guard.canActivate(buildContext('Bearer invalid-key'))).toThrow(
+        'Invalid service credential',
+      );
+    } finally {
+      process.env.NODE_ENV = originalEnv;
+    }
+  });
+
+  it('accepts the local INTERNAL JWT fallback when the shared API key is configured', () => {
+    const originalEnv = process.env.NODE_ENV;
+    process.env.NODE_ENV = 'development';
+    const apiKey = 'local-internal-api-key';
+    try {
+      const configService = {
+        get: jest.fn((key: string) => {
+          if (key === 'MAPS_INTERNAL_API_KEY') return apiKey;
+          if (key === 'JWT_ACCESS_SECRET') return TEST_SECRET;
+          return undefined;
+        }),
+      };
+      const guard = new InternalAuthGuard(configService as any);
+      const token = jwt.sign(
+        { sub: 'simulator-unit', role: 'INTERNAL' },
+        TEST_SECRET,
+        { expiresIn: '1h' },
+      );
+
+      expect(guard.canActivate(buildContext(`Bearer ${token}`))).toBe(true);
+      expect(() => guard.canActivate(buildContext('Bearer wrong-api-key'))).toThrow(
+        'Invalid service credential',
+      );
     } finally {
       process.env.NODE_ENV = originalEnv;
     }

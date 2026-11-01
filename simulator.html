@@ -369,7 +369,7 @@
   </style>
 
   <!-- Socket.io CDN -->
-  <script src="https://cdn.socket.io/4.8.1/socket.io.min.js"></script>
+  <script src="/socket.io/socket.io.min.js"></script>
   <!-- Leaflet JS CDN -->
   <script
     src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
@@ -433,7 +433,7 @@
       <div class="row">
         <div class="form-group">
           <label>Crew ID</label>
-          <input type="text" id="driver-crew-id" value="crew_driver_101" />
+          <input type="text" id="driver-crew-id" value="crew_delhi_99" />
         </div>
         <div class="form-group">
           <label>Active Job ID (Optional)</label>
@@ -600,6 +600,7 @@
     // =========================================================================
     let map;
     let locationSocket = null;
+    let locationSocketCrewId = null;
     let trackingSocket = null;
     let isDriving = false;
     let driveInterval = null;
@@ -771,19 +772,29 @@
     }
 
     function connectLocationSocket(baseUrl) {
-      if (locationSocket && locationSocket.connected) return;
+      const crewId = document.getElementById('driver-crew-id').value.trim() || 'driver_001';
+      if (
+        locationSocket &&
+        locationSocketCrewId === crewId &&
+        (locationSocket.connected || locationSocket.active)
+      ) {
+        return;
+      }
+      if (locationSocket) {
+        locationSocket.close();
+        log('SOCKET', `Reconnecting with selected crew ID ${crewId}.`);
+      }
 
       const endpoint = `${baseUrl}/location`;
       document.getElementById('disp-endpoint').textContent = endpoint;
 
       const token = document.getElementById('dispatch-token')?.value?.trim();
-      const crewId = document.getElementById('driver-crew-id').value.trim() || 'driver_001';
+      locationSocketCrewId = crewId;
       const socketOptions = {
-        transports: ['websocket'],
         reconnection: true,
         query: { crewId }
       };
-      if (token) {
+      if (token && token.split('.').length === 3) {
         socketOptions.auth = { token };
       }
 
@@ -795,10 +806,25 @@
         log('SOCKET', `Connected to LocationGateway on ${endpoint}`);
       });
 
-      locationSocket.on('disconnect', () => {
+      locationSocket.on('disconnect', (reason) => {
         document.getElementById('driver-dot').classList.remove('online');
-        document.getElementById('driver-status-text').textContent = 'Disconnected (/location)';
-        log('SOCKET', 'Disconnected from LocationGateway.');
+        document.getElementById('driver-status-text').textContent = `Disconnected (/location): ${reason}`;
+        log('SOCKET', `Disconnected from LocationGateway: ${reason}`);
+      });
+
+      locationSocket.on('connect_error', (error) => {
+        document.getElementById('driver-dot').classList.remove('online');
+        document.getElementById('driver-status-text').textContent = `Connection error: ${error.message}`;
+        log('SOCKET_ERR', `Connection failed: ${error.message}`);
+      });
+
+      locationSocket.io.on('reconnect_attempt', (attempt) => {
+        document.getElementById('driver-status-text').textContent =
+          `Reconnecting (/location, attempt ${attempt})`;
+      });
+
+      locationSocket.io.on('reconnect', () => {
+        log('SOCKET', 'Reconnected to LocationGateway.');
       });
 
       locationSocket.on('location:ack', (data) => {
@@ -807,13 +833,18 @@
     }
 
     function sendDriverPing() {
+      const crewId = document.getElementById('driver-crew-id').value.trim() || 'driver_001';
+      if (locationSocketCrewId !== crewId) {
+        connectLocationSocket(document.getElementById('ws-server-url').value.trim());
+        return;
+      }
+      if (!locationSocket || !locationSocket.connected) return;
       if (!activeRouteCoordinates || activeRouteCoordinates.length === 0) return;
 
       // Advance route coordinate index (loops continuously)
       const coord = activeRouteCoordinates[currentStepIndex];
       currentStepIndex = (currentStepIndex + 1) % activeRouteCoordinates.length;
 
-      const crewId = document.getElementById('driver-crew-id').value.trim() || 'driver_001';
       const jobId = document.getElementById('driver-job-id').value.trim() || undefined;
 
       const payload = {
@@ -827,9 +858,7 @@
       };
 
       // Emit to WebSocket Gateway
-      if (locationSocket && locationSocket.connected) {
-        locationSocket.emit('crew:location_ping', payload);
-      }
+      locationSocket.emit('crew:location_ping', payload);
 
       // Update UI Telemetry Box
       packetCount++;

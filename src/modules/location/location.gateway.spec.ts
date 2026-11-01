@@ -187,6 +187,33 @@ describe('LocationGateway Unit Tests', () => {
       expect(clientMock.disconnect).toHaveBeenCalledWith(true);
       expect(clientMock.data.crewId).toBeUndefined();
     });
+
+    it('should accept the simulator crewId query without a token in development', () => {
+      const originalEnv = process.env.NODE_ENV;
+      process.env.NODE_ENV = 'development';
+
+      try {
+        const clientMock: any = {
+          id: 'socket_simulator_query',
+          handshake: {
+            auth: {},
+            headers: {},
+            query: { crewId: 'crew_driver_101' },
+          },
+          data: {},
+          disconnect: jest.fn(),
+        };
+
+        gateway.handleConnection(clientMock);
+
+        expect(clientMock.data.crewId).toBe('crew_driver_101');
+        expect(clientMock.data.role).toBe('INTERNAL');
+        expect(clientMock.data.authenticated).toBe(true);
+        expect(clientMock.disconnect).not.toHaveBeenCalled();
+      } finally {
+        process.env.NODE_ENV = originalEnv;
+      }
+    });
   });
 
   describe('LocationPingDto Validation', () => {

@@ -27,11 +27,11 @@ export class DispatchService {
    * Finds nearby active crew members within radiusKm of the given coordinates.
    *
    * Algorithm:
-   * 1. Call Redis GEOSEARCH with FROMLONLAT, BYRADIUS, WITHDIST, WITHCOORD, ASC, COUNT
-   * 2. Collect up to `limit` candidates sorted by ascending distance
+   * 1. Call Redis GEOSEARCH with FROMLONLAT, BYRADIUS, WITHDIST, WITHCOORD, ASC
+   * 2. Collect all candidates in range so stale crew do not consume the result limit
    * 3. Verify heartbeats for all candidates in a single pipeline (one round-trip)
    * 4. Exclude candidates whose heartbeat key is missing
-   * 5. Asynchronously ZREM stale crew IDs from the geo index
+   * 5. Sort and limit active candidates, then asynchronously ZREM stale crew IDs
    */
   async findNearbyCrew(
     latitude: number,
@@ -43,7 +43,7 @@ export class DispatchService {
 
     // ─── Step 1: GEOSEARCH ────────────────────────────────────────────────────
     // Redis longitude-first convention is always enforced here.
-    let rawResults: unknown[];
+    let rawResults: unknown;
     try {
       rawResults = (await client.call(
         'GEOSEARCH',
@@ -57,17 +57,20 @@ export class DispatchService {
         'WITHDIST',
         'WITHCOORD',
         'ASC',
-        'COUNT',
-        limit.toString(),
       )) as unknown[];
     } catch (err) {
       this.logger.error(`GEOSEARCH failed: ${(err as Error).message}`);
       throw new ServiceUnavailableException('Dispatch search is temporarily unavailable');
     }
 
+    if (!Array.isArray(rawResults)) {
+      this.logger.error('GEOSEARCH returned an unexpected result.');
+      throw new ServiceUnavailableException('Dispatch search is temporarily unavailable');
+    }
+
     // ─── Step 2: Parse GEOSEARCH result ──────────────────────────────────────
     // Each element: [ crewId, distanceStr, [ lonStr, latStr ] ]
-    const rawLen = rawResults ? rawResults.length : 0;
+    const rawLen = rawResults.length;
     if (rawLen === 0) {
       return this.buildResult(latitude, longitude, radiusKm, []);
     }
@@ -76,14 +79,25 @@ export class DispatchService {
     for (let i = 0; i < rawLen; i++) {
       const entry = rawResults[i];
       if (!Array.isArray(entry) || entry.length < 3) continue;
-      const [crewId, distStr, coordArr] = entry as [string, string, [string, string]];
-      if (!Array.isArray(coordArr) || coordArr.length < 2) continue;
+      const [crewId, distValue, coordArr] = entry;
+      if (
+        typeof crewId !== 'string' ||
+        !crewId ||
+        !Array.isArray(coordArr) ||
+        coordArr.length < 2
+      ) {
+        continue;
+      }
+      const distanceKm = Number(distValue);
+      const longitude = Number(coordArr[0]);
+      const latitude = Number(coordArr[1]);
+      if (![distanceKm, longitude, latitude].every(Number.isFinite)) continue;
       candidates.push({
         crewId,
-        distanceKm: +distStr,
+        distanceKm,
         coordinates: {
-          longitude: +coordArr[0],
-          latitude: +coordArr[1],
+          longitude,
+          latitude,
         },
       });
     }
@@ -94,12 +108,12 @@ export class DispatchService {
     }
 
     // ─── Step 3: Pipeline heartbeat check (one network round-trip) ───────────
-    const pipeline = client.pipeline();
-    for (let i = 0; i < candLen; i++) {
-      pipeline.get(`crew:heartbeat:${candidates[i].crewId}`);
-    }
-    let heartbeatResults: Awaited<ReturnType<typeof pipeline.exec>>;
+    let heartbeatResults: Awaited<ReturnType<ReturnType<typeof client.pipeline>['exec']>>;
     try {
+      const pipeline = client.pipeline();
+      for (let i = 0; i < candLen; i++) {
+        pipeline.get(`crew:heartbeat:${candidates[i].crewId}`);
+      }
       heartbeatResults = await pipeline.exec();
     } catch (err) {
       this.logger.error(`Heartbeat verification failed: ${(err as Error).message}`);
@@ -140,7 +154,8 @@ export class DispatchService {
       });
     }
 
-    return this.buildResult(latitude, longitude, radiusKm, active);
+    active.sort((a, b) => a.distanceKm - b.distanceKm);
+    return this.buildResult(latitude, longitude, radiusKm, active.slice(0, limit));
   }
 
   private buildResult(

@@ -35,7 +35,7 @@ export class DevAuthController {
     }
 
     const token = jwt.sign(
-      { sub: 'simulator-dev-user', role: 'internal' },
+      { sub: 'simulator-dev-user', role: 'INTERNAL' },
       secret,
       { expiresIn: '1h', algorithm: 'HS256' },
     );
