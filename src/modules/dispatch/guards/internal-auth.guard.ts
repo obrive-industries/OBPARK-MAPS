@@ -38,19 +38,24 @@ export class InternalAuthGuard implements CanActivate {
     const environment = process.env.NODE_ENV || 'development';
     const isLocal = environment === 'development' || environment === 'test';
 
+    // 1. Service key: accepted in every environment, so obpark-backend
+    //    authenticates the same way locally and in production.
+    const key = this.configService.get<string>('MAPS_INTERNAL_API_KEY');
+    const keyConfigured = typeof key === 'string' && key.length >= 32;
+    if (keyConfigured && this.matchesServiceKey(token, key)) {
+      return true;
+    }
+
+    // 2. Outside local environments, only the service key is allowed.
     if (!isLocal) {
-      const key = this.configService.get<string>('MAPS_INTERNAL_API_KEY');
-      if (!key || key.length < 32) {
+      if (!keyConfigured) {
         this.logger.error('MAPS_INTERNAL_API_KEY is missing or too short.');
         throw new ServiceUnavailableException('Internal dispatch authentication is not configured');
       }
-      const expected = Buffer.from(key, 'utf8');
-      const supplied = Buffer.from(token, 'utf8');
-      if (expected.length !== supplied.length || !timingSafeEqual(expected, supplied)) {
-        throw new UnauthorizedException('Invalid service credential');
-      }
-      return true;
+      throw new UnauthorizedException('Invalid service credential');
     }
+
+    // 3. Local development/tests only: the INTERNAL simulator JWT.
 
     const secret = this.configService.get<string>('JWT_ACCESS_SECRET');
     if (!secret) {
@@ -75,5 +80,12 @@ export class InternalAuthGuard implements CanActivate {
       }
       throw new UnauthorizedException('Token verification failed');
     }
+  }
+
+  /** Constant-time comparison so response timing does not leak the key. */
+  private matchesServiceKey(token: string, key: string): boolean {
+    const expected = Buffer.from(key, 'utf8');
+    const supplied = Buffer.from(token, 'utf8');
+    return expected.length === supplied.length && timingSafeEqual(expected, supplied);
   }
 }
