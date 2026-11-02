@@ -1,5 +1,6 @@
 import {
   Controller,
+  Get,
   Post,
   Body,
   UseGuards,
@@ -8,7 +9,11 @@ import {
 } from '@nestjs/common';
 import { DispatchService } from './dispatch.service';
 import { FindNearbyCrewDto, NearbyCrewDto } from './dto/find-nearby-crew.dto';
-import { DispatchResponseDto, NearbyCrewResult } from './dto/dispatch-response.dto';
+import {
+  ActiveDriversResponseDto,
+  DispatchResponseDto,
+  NearbyCrewResult,
+} from './dto/dispatch-response.dto';
 import { InternalAuthGuard } from './guards/internal-auth.guard';
 
 @Controller('dispatch')
@@ -34,5 +39,21 @@ export class DispatchController {
       radiusKm,
       limit,
     );
+  }
+
+  /**
+   * GET /dispatch/active-drivers  (Module 9)
+   *
+   * All online crew with their latest GPS position, for the admin radar.
+   * Protected by the same InternalAuthGuard as the rest of this controller.
+   */
+  @Get('active-drivers')
+  async getActiveDrivers(): Promise<ActiveDriversResponseDto> {
+    const drivers = await this.dispatchService.getOnlineCrewLocations();
+    return {
+      status: 'success',
+      totalOnline: drivers.length,
+      drivers,
+    };
   }
 }

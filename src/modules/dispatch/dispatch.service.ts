@@ -5,6 +5,7 @@ import {
   NearbyCrewResult,
   DispatchCandidate,
   DispatchResponseDto,
+  OnlineCrewLocation,
 } from './dto/dispatch-response.dto';
 
 // Re-export for backward compatibility with existing internal callers
@@ -16,6 +17,9 @@ export {
 };
 
 const GEO_KEY = 'crew:geo:locations';
+const HEARTBEAT_PREFIX = 'crew:heartbeat:';
+// Keys read per SCAN step and members per GEOPOS call (keeps each Redis call small).
+const SCAN_BATCH = 500;
 
 @Injectable()
 export class DispatchService {
@@ -141,6 +145,65 @@ export class DispatchService {
     }
 
     return this.buildResult(latitude, longitude, radiusKm, active);
+  }
+
+  /**
+   * Module 9: all crew who are online right now, with their latest GPS position.
+   * Used by the admin surveillance radar in obpark-backend.
+   *
+   * 1. SCAN for heartbeat keys (SCAN does not block Redis like KEYS does)
+   * 2. GEOPOS the found crew IDs in batches
+   * 3. Skip crew whose heartbeat exists but who have no position
+   * Redis errors return 503, so "0 drivers online" never hides "Redis is down".
+   */
+  async getOnlineCrewLocations(): Promise<OnlineCrewLocation[]> {
+    const client = this.redisService.getClient();
+
+    try {
+      // Step 1: collect crew IDs that have a live heartbeat (Set removes SCAN duplicates)
+      const crewIds = new Set<string>();
+      let cursor = '0';
+      do {
+        const [nextCursor, keys] = await client.scan(
+          cursor,
+          'MATCH',
+          `${HEARTBEAT_PREFIX}*`,
+          'COUNT',
+          SCAN_BATCH,
+        );
+        cursor = nextCursor;
+        for (const key of keys) {
+          crewIds.add(key.slice(HEARTBEAT_PREFIX.length));
+        }
+      } while (cursor !== '0');
+
+      if (crewIds.size === 0) {
+        return [];
+      }
+
+      // Step 2 + 3: look up positions in batches; skip crew with no position
+      const ids = [...crewIds];
+      const drivers: OnlineCrewLocation[] = [];
+      for (let i = 0; i < ids.length; i += SCAN_BATCH) {
+        const batch = ids.slice(i, i + SCAN_BATCH);
+        const positions = await client.geopos(GEO_KEY, ...batch);
+        batch.forEach((crewId, index) => {
+          const pos = positions[index];
+          if (!pos) return;
+          // Redis returns [longitude, latitude] as strings
+          drivers.push({
+            crewId,
+            latitude: Number(pos[1]),
+            longitude: Number(pos[0]),
+          });
+        });
+      }
+
+      return drivers;
+    } catch (err) {
+      this.logger.error(`Active driver lookup failed: ${(err as Error).message}`);
+      throw new ServiceUnavailableException('Active driver lookup is temporarily unavailable');
+    }
   }
 
   private buildResult(

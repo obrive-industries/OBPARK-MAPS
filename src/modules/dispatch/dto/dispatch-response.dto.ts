@@ -27,6 +27,20 @@ export interface NearbyCrewResult {
   candidates: GeoSearchEntry[];
 }
 
+// Module 9: one online crew member and their latest GPS position.
+export interface OnlineCrewLocation {
+  crewId: string;
+  latitude: number;
+  longitude: number;
+}
+
+// Module 9: response of GET /dispatch/active-drivers.
+export interface ActiveDriversResponseDto {
+  status: 'success';
+  totalOnline: number;
+  drivers: OnlineCrewLocation[];
+}
+
 // Specification naming aliases
 export type DispatchCandidate = GeoSearchEntry;
 export type DispatchResponseDto = NearbyCrewResult;
