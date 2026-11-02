@@ -1,6 +1,8 @@
 import {
+  BadRequestException,
   Controller,
   Get,
+  Param,
   Post,
   Body,
   UseGuards,
@@ -11,6 +13,7 @@ import { DispatchService } from './dispatch.service';
 import { FindNearbyCrewDto, NearbyCrewDto } from './dto/find-nearby-crew.dto';
 import {
   ActiveDriversResponseDto,
+  CrewLocationResult,
   DispatchResponseDto,
   NearbyCrewResult,
 } from './dto/dispatch-response.dto';
@@ -55,5 +58,22 @@ export class DispatchController {
       totalOnline: drivers.length,
       drivers,
     };
+  }
+
+  /**
+   * GET /dispatch/crew/:crewId/location  (Module 9)
+   *
+   * Live position and last ping time of one crew member, for the admin single-crew view.
+   */
+  @Get('crew/:crewId/location')
+  async getCrewLocation(
+    @Param('crewId') crewId: string,
+  ): Promise<{ status: 'success' } & CrewLocationResult> {
+    // Real crew IDs are user UUIDs; test IDs like crew_delhi_99 also pass
+    if (!/^[A-Za-z0-9_-]{1,64}$/.test(crewId)) {
+      throw new BadRequestException('Invalid crewId');
+    }
+    const result = await this.dispatchService.getCrewLocation(crewId);
+    return { status: 'success', ...result };
   }
 }

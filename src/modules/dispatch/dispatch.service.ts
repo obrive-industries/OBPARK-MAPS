@@ -6,6 +6,7 @@ import {
   DispatchCandidate,
   DispatchResponseDto,
   OnlineCrewLocation,
+  CrewLocationResult,
 } from './dto/dispatch-response.dto';
 
 // Re-export for backward compatibility with existing internal callers
@@ -20,6 +21,8 @@ const GEO_KEY = 'crew:geo:locations';
 const HEARTBEAT_PREFIX = 'crew:heartbeat:';
 // Keys read per SCAN step and members per GEOPOS call (keeps each Redis call small).
 const SCAN_BATCH = 500;
+// Heartbeat lifetime set on every ping (must match RedisService.updateDriverLocation: EX 15).
+const HEARTBEAT_TTL_MS = 15_000;
 
 @Injectable()
 export class DispatchService {
@@ -204,6 +207,48 @@ export class DispatchService {
       this.logger.error(`Active driver lookup failed: ${(err as Error).message}`);
       throw new ServiceUnavailableException('Active driver lookup is temporarily unavailable');
     }
+  }
+
+  /**
+   * Module 9: live position of one crew member, for the admin single-crew view.
+   * The last ping time is worked out from the heartbeat's remaining lifetime:
+   * every ping resets it to 15 s, so 12 s left means the last ping was 3 s ago.
+   */
+  async getCrewLocation(crewId: string): Promise<CrewLocationResult> {
+    const client = this.redisService.getClient();
+
+    let results: Awaited<ReturnType<ReturnType<typeof client.pipeline>['exec']>>;
+    try {
+      // One round-trip: remaining heartbeat time + GPS position
+      results = await client
+        .pipeline()
+        .pttl(`${HEARTBEAT_PREFIX}${crewId}`)
+        .geopos(GEO_KEY, crewId)
+        .exec();
+    } catch (err) {
+      this.logger.error(`Crew location lookup failed: ${(err as Error).message}`);
+      throw new ServiceUnavailableException('Crew location lookup is temporarily unavailable');
+    }
+    if (!results || results.length !== 2 || results[0][0] || results[1][0]) {
+      this.logger.error('Crew location lookup returned an incomplete pipeline result.');
+      throw new ServiceUnavailableException('Crew location lookup is temporarily unavailable');
+    }
+
+    const ttlMs = results[0][1] as number; // -2 = no heartbeat (offline)
+    const position = (results[1][1] as Array<[string, string] | null>)?.[0];
+    if (ttlMs <= 0 || !position) {
+      return { crewId, online: false };
+    }
+
+    const sinceLastPingMs = Math.max(0, HEARTBEAT_TTL_MS - ttlMs);
+    return {
+      crewId,
+      online: true,
+      // Redis returns [longitude, latitude] as strings
+      latitude: Number(position[1]),
+      longitude: Number(position[0]),
+      lastPing: new Date(Date.now() - sinceLastPingMs).toISOString(),
+    };
   }
 
   private buildResult(

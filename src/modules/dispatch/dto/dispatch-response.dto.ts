@@ -41,6 +41,17 @@ export interface ActiveDriversResponseDto {
   drivers: OnlineCrewLocation[];
 }
 
+// Module 9: live position of one crew member (GET /dispatch/crew/:crewId/location).
+export type CrewLocationResult =
+  | { crewId: string; online: false }
+  | {
+      crewId: string;
+      online: true;
+      latitude: number;
+      longitude: number;
+      lastPing: string; // ISO time of the last GPS ping
+    };
+
 // Specification naming aliases
 export type DispatchCandidate = GeoSearchEntry;
 export type DispatchResponseDto = NearbyCrewResult;
