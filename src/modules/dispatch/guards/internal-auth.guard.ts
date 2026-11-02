@@ -38,18 +38,21 @@ export class InternalAuthGuard implements CanActivate {
     const environment = process.env.NODE_ENV || 'development';
     const isLocal = environment === 'development' || environment === 'test';
 
+    const key = this.configService.get<string>('MAPS_INTERNAL_API_KEY');
+    if (key && key.length >= 32) {
+      const expected = Buffer.from(key, 'utf8');
+      const supplied = Buffer.from(token, 'utf8');
+      if (expected.length === supplied.length && timingSafeEqual(expected, supplied)) {
+        return true;
+      }
+    }
+
     if (!isLocal) {
-      const key = this.configService.get<string>('MAPS_INTERNAL_API_KEY');
       if (!key || key.length < 32) {
         this.logger.error('MAPS_INTERNAL_API_KEY is missing or too short.');
         throw new ServiceUnavailableException('Internal dispatch authentication is not configured');
       }
-      const expected = Buffer.from(key, 'utf8');
-      const supplied = Buffer.from(token, 'utf8');
-      if (expected.length !== supplied.length || !timingSafeEqual(expected, supplied)) {
-        throw new UnauthorizedException('Invalid service credential');
-      }
-      return true;
+      throw new UnauthorizedException('Invalid service credential');
     }
 
     const secret = this.configService.get<string>('JWT_ACCESS_SECRET');

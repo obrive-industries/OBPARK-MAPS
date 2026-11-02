@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import axios from 'axios';
 import * as jwt from 'jsonwebtoken';
 import { TrackingService } from './tracking.service';
+import { RedisService } from '../../redis/redis.service';
 import { Socket } from 'socket.io';
 
 jest.mock('axios', () => ({
@@ -16,6 +17,12 @@ jest.mock('axios', () => ({
 describe('TrackingService security', () => {
   let service: TrackingService;
   let configService: { get: jest.Mock };
+  let redisClientMock: {
+    set: jest.Mock;
+    get: jest.Mock;
+    del: jest.Mock;
+  };
+  let redisService: { getClient: jest.Mock };
 
   const token = 'signed-access-token';
   const makeSocket = (role = 'CUSTOMER'): Socket =>
@@ -41,7 +48,48 @@ describe('TrackingService security', () => {
         return undefined;
       }),
     };
-    service = new TrackingService(configService as unknown as ConfigService);
+    redisClientMock = {
+      set: jest.fn().mockResolvedValue('OK'),
+      get: jest.fn().mockResolvedValue(null),
+      del: jest.fn().mockResolvedValue(1),
+    };
+    redisService = {
+      getClient: jest.fn().mockReturnValue(redisClientMock),
+    };
+    service = new TrackingService(
+      configService as unknown as ConfigService,
+      redisService as unknown as RedisService,
+    );
+  });
+
+  describe('Active Job Redis State Bridge', () => {
+    it('bindActiveJob stores crew active job with 24-hour TTL (86400s)', async () => {
+      await service.bindActiveJob('crew_101', 'a1b2c3d4-e5f6-4a1b-8c2d-1234567890ab');
+      expect(redisClientMock.set).toHaveBeenCalledWith(
+        'crew:active_job:crew_101',
+        'a1b2c3d4-e5f6-4a1b-8c2d-1234567890ab',
+        'EX',
+        86400,
+      );
+    });
+
+    it('getActiveJobForCrew retrieves active job ID from Redis', async () => {
+      redisClientMock.get.mockResolvedValueOnce('a1b2c3d4-e5f6-4a1b-8c2d-1234567890ab');
+      const jobId = await service.getActiveJobForCrew('crew_101');
+      expect(redisClientMock.get).toHaveBeenCalledWith('crew:active_job:crew_101');
+      expect(jobId).toBe('a1b2c3d4-e5f6-4a1b-8c2d-1234567890ab');
+    });
+
+    it('getActiveJobForCrew returns null when crew has no active job', async () => {
+      redisClientMock.get.mockResolvedValueOnce(null);
+      const jobId = await service.getActiveJobForCrew('crew_idle');
+      expect(jobId).toBeNull();
+    });
+
+    it('releaseActiveJob removes active job key from Redis', async () => {
+      await service.releaseActiveJob('crew_101');
+      expect(redisClientMock.del).toHaveBeenCalledWith('crew:active_job:crew_101');
+    });
   });
 
   it('accepts only backend HS256 access tokens with supported roles and stores the caller token', async () => {

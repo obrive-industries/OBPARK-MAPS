@@ -28,6 +28,7 @@ describe('LocationGateway Unit Tests', () => {
 
     trackingServiceMock = {
       canAccessJob: jest.fn().mockResolvedValue(true),
+      getActiveJobForCrew: jest.fn().mockResolvedValue(null),
     };
 
     configServiceMock = {
@@ -387,6 +388,70 @@ describe('LocationGateway Unit Tests', () => {
       expect(clientMock.emit).toHaveBeenCalledWith(
         'location:ack',
         expect.objectContaining({ trackingStatus: 'forwarded' }),
+      );
+    });
+
+    it('should resolve active job from Redis state bridge when dto.jobId is omitted', async () => {
+      (trackingServiceMock.getActiveJobForCrew as jest.Mock).mockResolvedValueOnce(
+        '456e7890-e89b-42d3-a456-426614174999',
+      );
+      const clientMock: any = {
+        id: 'sock_ping_redis_job',
+        data: {
+          crewId: 'crew-789',
+          userId: 'user-789',
+          role: 'DRIVER',
+          accessToken: 'real-access-token',
+        },
+        emit: jest.fn(),
+      };
+
+      await gateway.handleLocationPing(clientMock, {
+        crewId: 'crew-789',
+        latitude: 28.6304,
+        longitude: 77.2177,
+      });
+
+      expect(trackingServiceMock.getActiveJobForCrew).toHaveBeenCalledWith('crew-789');
+      // Zero database lookup: canAccessJob should NOT be called when resolved via trusted Redis bridge
+      expect(trackingServiceMock.canAccessJob).not.toHaveBeenCalled();
+      expect(eventEmitterMock.emit).toHaveBeenCalledWith(
+        'job.location_update',
+        expect.objectContaining({
+          jobId: '456e7890-e89b-42d3-a456-426614174999',
+          crewId: 'crew-789',
+        }),
+      );
+      expect(clientMock.emit).toHaveBeenCalledWith(
+        'location:ack',
+        expect.objectContaining({ trackingStatus: 'forwarded' }),
+      );
+    });
+
+    it('should set trackingStatus to not_requested and not broadcast when crew has no active job and dto.jobId is omitted', async () => {
+      (trackingServiceMock.getActiveJobForCrew as jest.Mock).mockResolvedValueOnce(null);
+      const clientMock: any = {
+        id: 'sock_ping_idle',
+        data: {
+          crewId: 'crew-idle',
+          userId: 'user-idle',
+          role: 'DRIVER',
+          accessToken: 'real-access-token',
+        },
+        emit: jest.fn(),
+      };
+
+      await gateway.handleLocationPing(clientMock, {
+        crewId: 'crew-idle',
+        latitude: 28.6304,
+        longitude: 77.2177,
+      });
+
+      expect(trackingServiceMock.getActiveJobForCrew).toHaveBeenCalledWith('crew-idle');
+      expect(eventEmitterMock.emit).not.toHaveBeenCalled();
+      expect(clientMock.emit).toHaveBeenCalledWith(
+        'location:ack',
+        expect.objectContaining({ trackingStatus: 'not_requested' }),
       );
     });
 
