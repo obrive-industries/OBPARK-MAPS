@@ -541,7 +541,7 @@ describe('InternalAuthGuard — authentication', () => {
   it('accepts the configured internal API key in development', () => {
     const originalEnv = process.env.NODE_ENV;
     process.env.NODE_ENV = 'development';
-    const apiKey = 'local-internal-api-key';
+    const apiKey = 'local-internal-api-key-at-least-32-chars';
     try {
       const configService = {
         get: jest.fn((key: string) =>
@@ -561,7 +561,7 @@ describe('InternalAuthGuard — authentication', () => {
   it('accepts the local INTERNAL JWT fallback when the shared API key is configured', () => {
     const originalEnv = process.env.NODE_ENV;
     process.env.NODE_ENV = 'development';
-    const apiKey = 'local-internal-api-key';
+    const apiKey = 'local-internal-api-key-at-least-32-chars';
     try {
       const configService = {
         get: jest.fn((key: string) => {

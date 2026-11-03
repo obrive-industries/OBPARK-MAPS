@@ -4,6 +4,7 @@ import * as jwt from 'jsonwebtoken';
 import { WsException } from '@nestjs/websockets';
 import axios from 'axios';
 import { Socket } from 'socket.io';
+import { RedisService } from '../../redis/redis.service';
 import { JoinJobDto, roomForJob } from './dto/join-job.dto';
 import {
   CrewLocationBroadcastDto,
@@ -21,8 +22,44 @@ type BookingLookupResponse = {
 @Injectable()
 export class TrackingService {
   private readonly logger = new Logger(TrackingService.name);
+  private readonly ACTIVE_JOB_PREFIX = 'crew:active_job:';
+  private readonly ACTIVE_JOB_TTL_SECONDS = 86400; // 24 hours
 
-  constructor(private readonly configService: ConfigService) {}
+  constructor(
+    private readonly configService: ConfigService,
+    private readonly redisService: RedisService,
+  ) {}
+
+  /**
+   * Binds a crew member to an active job in Redis.
+   * Called internally when crew accepts an order.
+   */
+  async bindActiveJob(crewId: string, jobId: string): Promise<void> {
+    const client = this.redisService.getClient();
+    const key = `${this.ACTIVE_JOB_PREFIX}${crewId}`;
+    await client.set(key, jobId, 'EX', this.ACTIVE_JOB_TTL_SECONDS);
+    this.logger.log(`Bound crew [${crewId}] to active job [${jobId}] in Redis`);
+  }
+
+  /**
+   * Retrieves the currently active jobId for a crew member from Redis.
+   * Returns null if the crew member is idle / unassigned.
+   */
+  async getActiveJobForCrew(crewId: string): Promise<string | null> {
+    const client = this.redisService.getClient();
+    const key = `${this.ACTIVE_JOB_PREFIX}${crewId}`;
+    return client.get(key);
+  }
+
+  /**
+   * Removes the crew member's active job binding when trip completes or cancels.
+   */
+  async releaseActiveJob(crewId: string): Promise<void> {
+    const client = this.redisService.getClient();
+    const key = `${this.ACTIVE_JOB_PREFIX}${crewId}`;
+    await client.del(key);
+    this.logger.log(`Released active job for crew [${crewId}]`);
+  }
 
   /** Verify the same HS256 access-token format issued by obpark-backend. */
   async authenticate(client: Socket): Promise<boolean> {
