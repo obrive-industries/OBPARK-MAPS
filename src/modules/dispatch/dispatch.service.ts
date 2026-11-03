@@ -50,6 +50,7 @@ export class DispatchService {
 
     // ─── Step 1: GEOSEARCH ────────────────────────────────────────────────────
     // Redis longitude-first convention is always enforced here.
+    // shortcut: unbounded GEOSEARCH collects all candidates in range so stale crew do not consume limit; if active crew exceeds 1000 in radius, add chunked COUNT pagination.
     let rawResults: unknown;
     try {
       rawResults = (await client.call(
@@ -173,6 +174,8 @@ export class DispatchService {
    * 2. GEOPOS the found crew IDs in batches
    * 3. Skip crew whose heartbeat exists but who have no position
    * Redis errors return 503, so "0 drivers online" never hides "Redis is down".
+   *
+   * shortcut: scans crew:heartbeat:* keyspace; upgrade to a dedicated Redis SET (crew:online_set) if radar polling exceeds 20 req/s or total keyspace exceeds 100k keys.
    */
   async getOnlineCrewLocations(): Promise<OnlineCrewLocation[]> {
     const client = this.redisService.getClient();
