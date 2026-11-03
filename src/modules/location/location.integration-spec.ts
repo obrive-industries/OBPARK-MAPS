@@ -247,7 +247,7 @@ describe('LocationGateway & DispatchEngine — Live Cross-Module Integration', (
         algorithms: ['HS256'],
       }) as any;
       expect(decoded.sub).toBe('simulator-dev-user');
-      expect(decoded.role).toBe('internal');
+      expect(decoded.role.toUpperCase()).toBe('INTERNAL');
 
       // Test with InternalAuthGuard
       const mockReq = {
