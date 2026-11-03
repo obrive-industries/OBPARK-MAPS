@@ -579,6 +579,22 @@ describe('DispatchService — getCrewLocation (Module 9)', () => {
   });
 });
 
+describe('DispatchService — getCrewLocation partial Redis failure (Module 9)', () => {
+  it('returns 503 when one command inside the Redis pipeline fails', async () => {
+    const client = buildCrewLocationClient(10_000, null);
+    // exec() succeeds, but the PTTL command inside it reports an error
+    client.pipelineMock.exec.mockResolvedValueOnce([
+      [new Error('WRONGTYPE'), null],
+      [null, [null]],
+    ]);
+    const service = new DispatchService({ getClient: () => client } as any);
+
+    await expect(service.getCrewLocation('user-1')).rejects.toBeInstanceOf(
+      ServiceUnavailableException,
+    );
+  });
+});
+
 describe('DispatchController — GET /dispatch/crew/:crewId/location (Module 9)', () => {
   it('rejects an invalid crewId', async () => {
     const dispatchService = { getCrewLocation: jest.fn() };
@@ -677,6 +693,21 @@ describe('InternalAuthGuard — authentication', () => {
     };
     const guard = new InternalAuthGuard(configService as any);
     expect(() => guard.canActivate(buildContext(`Bearer ${shortKey}`))).toThrow('Invalid token');
+  });
+
+  // Module 9: production without a configured key must fail closed (503), not let calls through.
+  it('returns 503 outside local environments when the service key is not configured', () => {
+    const originalEnv = process.env.NODE_ENV;
+    process.env.NODE_ENV = 'production';
+    try {
+      const configService = { get: jest.fn().mockReturnValue(undefined) };
+      const guard = new InternalAuthGuard(configService as any);
+      expect(() => guard.canActivate(buildContext('Bearer any-token'))).toThrow(
+        'Internal dispatch authentication is not configured',
+      );
+    } finally {
+      process.env.NODE_ENV = originalEnv;
+    }
   });
 
   it('throws UnauthorizedException for missing Authorization header', () => {
