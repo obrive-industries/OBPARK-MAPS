@@ -30,6 +30,7 @@ export class TrackingService {
   constructor(
     private readonly configService: ConfigService,
     private readonly redisService: RedisService,
+    // [AUDIT-FIX-MAPS-02] Used to relay booking status changes to the tracking room.
     @Optional() private readonly eventEmitter?: EventEmitter2,
   ) {}
 
@@ -64,7 +65,7 @@ export class TrackingService {
     this.logger.log(`Released active job for crew [${crewId}]`);
   }
 
-  /** M-3: called by obpark-backend on every booking status change; relayed to the customer's tracking room. */
+  /** [AUDIT-FIX-MAPS-02] Called by obpark-backend on every booking status change; relayed to the customer's tracking room. */
   publishJobStatus(jobId: string, status: string): void {
     if (!this.eventEmitter) {
       this.logger.error('EventEmitter2 unavailable; job status not published.');
@@ -167,7 +168,7 @@ export class TrackingService {
     }
     if (requireCrew && !CREW_ROLES.has(client.data.role)) return false;
     if (!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(bookingId)) return false;
-    // M-1: reuse a successful access check for 60 s instead of calling the backend on every message.
+    // [AUDIT-FIX-MAPS-01] Reuse a successful access check for 60 s instead of calling the backend on every message.
     const cacheKey = `${requireCrew ? 'crew' : 'any'}:${bookingId}`;
     const accessCache: Map<string, number> =
       client.data.accessCache ?? (client.data.accessCache = new Map<string, number>());

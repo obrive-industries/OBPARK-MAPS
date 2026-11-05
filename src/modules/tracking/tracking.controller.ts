@@ -31,7 +31,7 @@ export class TrackingController {
       timestamp: new Date().toISOString(),
     };
   }
-
+  // [AUDIT-FIX-MAPS-02] Internal route (service key) for obpark-backend to push booking status.
   @Post('job-status')
   @HttpCode(HttpStatus.OK)
   jobStatus(@Body() dto: JobStatusDto) {
