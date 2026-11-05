@@ -1,4 +1,5 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
+import { EventEmitter2 } from '@nestjs/event-emitter';
 import { ConfigService } from '@nestjs/config';
 import * as jwt from 'jsonwebtoken';
 import { WsException } from '@nestjs/websockets';
@@ -9,6 +10,7 @@ import { JoinJobDto, roomForJob } from './dto/join-job.dto';
 import {
   CrewLocationBroadcastDto,
   JobStatusBroadcastDto,
+  JOB_STATUS_UPDATE_EVENT
 } from './dto/crew-location-broadcast.dto';
 
 const TRACKING_ROLES = new Set(['CUSTOMER', 'DRIVER', 'MECHANIC']);
@@ -28,6 +30,7 @@ export class TrackingService {
   constructor(
     private readonly configService: ConfigService,
     private readonly redisService: RedisService,
+    @Optional() private readonly eventEmitter?: EventEmitter2,
   ) {}
 
   /**
@@ -59,6 +62,15 @@ export class TrackingService {
     const key = `${this.ACTIVE_JOB_PREFIX}${crewId}`;
     await client.del(key);
     this.logger.log(`Released active job for crew [${crewId}]`);
+  }
+
+  /** M-3: called by obpark-backend on every booking status change; relayed to the customer's tracking room. */
+  publishJobStatus(jobId: string, status: string): void {
+    if (!this.eventEmitter) {
+      this.logger.error('EventEmitter2 unavailable; job status not published.');
+      return;
+    }
+    this.eventEmitter.emit(JOB_STATUS_UPDATE_EVENT, { jobId, status, timestamp: new Date().toISOString() });
   }
 
   /** Verify the same HS256 access-token format issued by obpark-backend. */
@@ -155,6 +167,11 @@ export class TrackingService {
     }
     if (requireCrew && !CREW_ROLES.has(client.data.role)) return false;
     if (!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(bookingId)) return false;
+    // M-1: reuse a successful access check for 60 s instead of calling the backend on every message.
+    const cacheKey = `${requireCrew ? 'crew' : 'any'}:${bookingId}`;
+    const accessCache: Map<string, number> =
+      client.data.accessCache ?? (client.data.accessCache = new Map<string, number>());
+    if ((accessCache.get(cacheKey) ?? 0) > Date.now()) return true;
 
     const baseUrl = this.configService.get<string>('CORE_API_BASE_URL')?.trim();
     if (!baseUrl) {
@@ -178,12 +195,13 @@ export class TrackingService {
         },
       );
 
-      return (
+      const allowed =
         response.status >= 200 &&
         response.status < 300 &&
         response.data?.success === true &&
-        response.data?.data?.id === bookingId
-      );
+        response.data?.data?.id === bookingId;
+      if (allowed) accessCache.set(cacheKey, Date.now() + 60_000);
+      return allowed;
     } catch (error) {
       this.logger.warn(
         `Booking authorization service unavailable; tracking access denied (${axios.isAxiosError(error) ? error.code ?? error.response?.status ?? 'upstream_error' : 'request_error'}).`,

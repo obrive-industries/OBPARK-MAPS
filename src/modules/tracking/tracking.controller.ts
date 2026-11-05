@@ -3,6 +3,7 @@ import { TrackingService } from './tracking.service';
 import { BindJobDto } from './dto/bind-job.dto';
 import { ReleaseJobDto } from './dto/release-job.dto';
 import { InternalAuthGuard } from '../dispatch/guards/internal-auth.guard';
+import { JobStatusDto } from './dto/job-status.dto';
 
 @Controller('tracking')
 @UseGuards(InternalAuthGuard)
@@ -29,6 +30,13 @@ export class TrackingController {
       message: `Active job released for crew ${dto.crewId}`,
       timestamp: new Date().toISOString(),
     };
+  }
+
+  @Post('job-status')
+  @HttpCode(HttpStatus.OK)
+  jobStatus(@Body() dto: JobStatusDto) {
+    this.trackingService.publishJobStatus(dto.jobId, dto.status);
+    return { status: 'success', jobId: dto.jobId, jobStatus: dto.status, timestamp: new Date().toISOString() };
   }
 }
 
