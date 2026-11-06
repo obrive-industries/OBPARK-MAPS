@@ -147,20 +147,7 @@ export class LocationGateway
   }
 
   handleDisconnect(client: Socket) {
-    const now = Date.now();
-    const configuredMinInterval = Number(process.env.LOCATION_MIN_PING_INTERVAL_MS ?? 250);
-    const minInterval =
-      Number.isInteger(configuredMinInterval) &&
-      configuredMinInterval >= 100 &&
-      configuredMinInterval <= 5000
-        ? configuredMinInterval
-        : 250;
-    const previousPingAt = Number(client.data?.lastLocationPingAt ?? 0);
-    if (previousPingAt > 0 && now - previousPingAt < minInterval) {
-      return { status: 'error:rate_limited', serverTimestamp: now };
-    }
-    client.data.lastLocationPingAt = now;
-
+    // [AUDIT-FIX-MAPS-03] Always clean up socket maps on disconnect; the 15 s heartbeat expires naturally (M4 spec 6.4).
     const crewId =
       client.data?.crewId || this.socketCrewMap.get(client.id);
 
