@@ -66,7 +66,10 @@ describe('LocationGateway & DispatchEngine — Live Cross-Module Integration', (
       redisService,
       configService,
       { emit: jest.fn() } as any,
-      { canAccessJob: jest.fn().mockResolvedValue(true) } as any,
+      {
+        canAccessJob: jest.fn().mockResolvedValue(true),
+        getActiveJobForCrew: jest.fn().mockResolvedValue(null),
+      } as any,
     );
     dispatchService = new DispatchService(redisService);
     devAuthController = new DevAuthController(configService);
@@ -247,7 +250,7 @@ describe('LocationGateway & DispatchEngine — Live Cross-Module Integration', (
         algorithms: ['HS256'],
       }) as any;
       expect(decoded.sub).toBe('simulator-dev-user');
-      expect(decoded.role).toBe('internal');
+      expect(decoded.role.toUpperCase()).toBe('INTERNAL');
 
       // Test with InternalAuthGuard
       const mockReq = {

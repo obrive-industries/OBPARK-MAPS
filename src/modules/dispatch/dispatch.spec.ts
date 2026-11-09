@@ -15,6 +15,8 @@ import { ServiceUnavailableException } from '@nestjs/common';
 import { plainToInstance } from 'class-transformer';
 import { FindNearbyCrewDto, NearbyCrewDto } from './dto/find-nearby-crew.dto';
 import { DispatchService } from './dispatch.service';
+import { DevAuthController } from './dev-auth.controller';
+import { DispatchController } from './dispatch.controller';
 import { InternalAuthGuard } from './guards/internal-auth.guard';
 import * as jwt from 'jsonwebtoken';
 
@@ -284,6 +286,34 @@ describe('DispatchService — geo-radius filtering', () => {
 
     expect(result.candidates.map((c) => c.crewId)).toEqual(['crew_a', 'crew_b', 'crew_c']);
   });
+
+  it('filters heartbeats before sorting and applying the result limit', async () => {
+    const geoEntries: [string, string, [string, string]][] = [
+      ['crew_stale_nearest', '0.100', ['77.2180', '28.6310']],
+      ['crew_active_near', '1.500', ['77.2190', '28.6320']],
+      ['crew_stale_next', '2.000', ['77.2200', '28.6330']],
+      ['crew_active_far', '2.500', ['77.2210', '28.6340']],
+      ['crew_active_farthest', '3.500', ['77.2220', '28.6350']],
+    ];
+    const heartbeats: Record<string, string | null> = {
+      crew_stale_nearest: null,
+      crew_active_near: 'online',
+      crew_stale_next: null,
+      crew_active_far: 'online',
+      crew_active_farthest: 'online',
+    };
+    const { clientMock } = buildMockRedisClient(geoEntries, heartbeats);
+    const service = new DispatchService(buildMockRedisService(clientMock) as any);
+
+    const result = await service.findNearbyCrew(28.6304, 77.2177, 5, 2);
+
+    expect(result.candidates.map((candidate) => candidate.crewId)).toEqual([
+      'crew_active_near',
+      'crew_active_far',
+    ]);
+    expect(result.totalFound).toBe(2);
+    expect(clientMock.call.mock.calls[0]).not.toContain('COUNT');
+  });
 });
 
 
@@ -344,6 +374,16 @@ describe('DispatchService — heartbeat verification', () => {
   it('returns service unavailable instead of an empty success result when GEOSEARCH fails', async () => {
     const { clientMock } = buildMockRedisClient([], {});
     clientMock.call.mockRejectedValueOnce(new Error('Redis unavailable'));
+    const service = new DispatchService(buildMockRedisService(clientMock) as any);
+
+    await expect(
+      service.findNearbyCrew(28.6304, 77.2177, 5, 10),
+    ).rejects.toBeInstanceOf(ServiceUnavailableException);
+  });
+
+  it('returns service unavailable when GEOSEARCH returns an invalid response', async () => {
+    const { clientMock } = buildMockRedisClient([], {});
+    clientMock.call.mockResolvedValueOnce(null);
     const service = new DispatchService(buildMockRedisService(clientMock) as any);
 
     await expect(
@@ -420,13 +460,212 @@ describe('DispatchService — response contract', () => {
   });
 });
 
+// ─── Module 9: Active Drivers (admin radar) ───────────────────────────────────
+
+/** Mock Redis client for SCAN (in pages) + GEOPOS. */
+function buildActiveDriversClient(
+  scanPages: string[][],
+  positions: Record<string, [string, string] | null>,
+) {
+  let page = 0;
+  return {
+    scan: jest.fn(async () => {
+      const keys = scanPages[page] ?? [];
+      page++;
+      const nextCursor = page < scanPages.length ? String(page) : '0';
+      return [nextCursor, keys];
+    }),
+    geopos: jest.fn(async (_key: string, ...ids: string[]) =>
+      ids.map((id) => positions[id] ?? null),
+    ),
+    keys: jest.fn(),
+  };
+}
+
+describe('DispatchService — getOnlineCrewLocations (Module 9)', () => {
+  it('returns online crew with latitude/longitude in the right order', async () => {
+    const client = buildActiveDriversClient(
+      [['crew:heartbeat:crew_a']],
+      { crew_a: ['77.2195', '28.6328'] }, // Redis order: [lon, lat]
+    );
+    const service = new DispatchService({ getClient: () => client } as any);
+
+    const drivers = await service.getOnlineCrewLocations();
+
+    expect(drivers).toEqual([{ crewId: 'crew_a', latitude: 28.6328, longitude: 77.2195 }]);
+  });
+
+  it('reads all SCAN pages and never uses the blocking KEYS command', async () => {
+    const client = buildActiveDriversClient(
+      [['crew:heartbeat:crew_a'], ['crew:heartbeat:crew_b']],
+      { crew_a: ['77.21', '28.63'], crew_b: ['77.22', '28.64'] },
+    );
+    const service = new DispatchService({ getClient: () => client } as any);
+
+    const drivers = await service.getOnlineCrewLocations();
+
+    expect(client.scan).toHaveBeenCalledTimes(2);
+    expect(client.keys).not.toHaveBeenCalled();
+    expect(drivers.map((d) => d.crewId)).toEqual(['crew_a', 'crew_b']);
+  });
+
+  it('skips crew that have a heartbeat but no GPS position', async () => {
+    const client = buildActiveDriversClient(
+      [['crew:heartbeat:crew_a', 'crew:heartbeat:crew_no_gps']],
+      { crew_a: ['77.21', '28.63'], crew_no_gps: null },
+    );
+    const service = new DispatchService({ getClient: () => client } as any);
+
+    const drivers = await service.getOnlineCrewLocations();
+
+    expect(drivers.map((d) => d.crewId)).toEqual(['crew_a']);
+  });
+
+  it('returns an empty list without calling GEOPOS when nobody is online', async () => {
+    const client = buildActiveDriversClient([[]], {});
+    const service = new DispatchService({ getClient: () => client } as any);
+
+    expect(await service.getOnlineCrewLocations()).toEqual([]);
+    expect(client.geopos).not.toHaveBeenCalled();
+  });
+
+  it('returns 503 (not an empty list) when Redis fails', async () => {
+    const client = buildActiveDriversClient([['crew:heartbeat:crew_a']], {});
+    client.scan.mockRejectedValueOnce(new Error('Redis unavailable'));
+    const service = new DispatchService({ getClient: () => client } as any);
+
+    await expect(service.getOnlineCrewLocations()).rejects.toBeInstanceOf(
+      ServiceUnavailableException,
+    );
+  });
+});
+
+describe('DispatchController — GET /dispatch/active-drivers (Module 9)', () => {
+  it('wraps the drivers list with status and totalOnline', async () => {
+    const drivers = [{ crewId: 'crew_a', latitude: 28.63, longitude: 77.21 }];
+    const dispatchService = { getOnlineCrewLocations: jest.fn().mockResolvedValue(drivers) };
+    const controller = new DispatchController(dispatchService as any);
+
+    expect(await controller.getActiveDrivers()).toEqual({
+      status: 'success',
+      totalOnline: 1,
+      drivers,
+    });
+  });
+});
+
+// ─── Module 9: Single crew location (admin single-crew view) ─────────────────
+
+/** Mock Redis client whose pipeline returns [PTTL result, GEOPOS result]. */
+function buildCrewLocationClient(ttlMs: number, position: [string, string] | null) {
+  const pipeline = {
+    pttl: jest.fn().mockReturnThis(),
+    geopos: jest.fn().mockReturnThis(),
+    exec: jest.fn().mockResolvedValue([
+      [null, ttlMs],
+      [null, [position]],
+    ]),
+  };
+  return { pipeline: jest.fn(() => pipeline), pipelineMock: pipeline };
+}
+
+describe('DispatchService — getCrewLocation (Module 9)', () => {
+  it('returns position and last ping time worked out from the heartbeat lifetime', async () => {
+    jest.useFakeTimers().setSystemTime(new Date('2026-11-02T10:00:00.000Z'));
+    try {
+      // 12 s of the 15 s heartbeat left -> last ping was 3 s ago
+      const client = buildCrewLocationClient(12_000, ['77.2195', '28.6328']);
+      const service = new DispatchService({ getClient: () => client } as any);
+
+      const result = await service.getCrewLocation('user-1');
+
+      expect(result).toEqual({
+        crewId: 'user-1',
+        online: true,
+        latitude: 28.6328,
+        longitude: 77.2195,
+        lastPing: '2026-11-02T09:59:57.000Z',
+      });
+      expect(client.pipelineMock.pttl).toHaveBeenCalledWith('crew:heartbeat:user-1');
+      expect(client.pipelineMock.geopos).toHaveBeenCalledWith('crew:geo:locations', 'user-1');
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('returns online: false when the heartbeat has expired', async () => {
+    const client = buildCrewLocationClient(-2, ['77.2195', '28.6328']);
+    const service = new DispatchService({ getClient: () => client } as any);
+
+    expect(await service.getCrewLocation('user-1')).toEqual({ crewId: 'user-1', online: false });
+  });
+
+  it('returns online: false when there is a heartbeat but no GPS position', async () => {
+    const client = buildCrewLocationClient(10_000, null);
+    const service = new DispatchService({ getClient: () => client } as any);
+
+    expect(await service.getCrewLocation('user-1')).toEqual({ crewId: 'user-1', online: false });
+  });
+
+  it('returns 503 when Redis fails', async () => {
+    const client = buildCrewLocationClient(10_000, null);
+    client.pipelineMock.exec.mockRejectedValueOnce(new Error('Redis unavailable'));
+    const service = new DispatchService({ getClient: () => client } as any);
+
+    await expect(service.getCrewLocation('user-1')).rejects.toBeInstanceOf(
+      ServiceUnavailableException,
+    );
+  });
+});
+
+describe('DispatchService — getCrewLocation partial Redis failure (Module 9)', () => {
+  it('returns 503 when one command inside the Redis pipeline fails', async () => {
+    const client = buildCrewLocationClient(10_000, null);
+    // exec() succeeds, but the PTTL command inside it reports an error
+    client.pipelineMock.exec.mockResolvedValueOnce([
+      [new Error('WRONGTYPE'), null],
+      [null, [null]],
+    ]);
+    const service = new DispatchService({ getClient: () => client } as any);
+
+    await expect(service.getCrewLocation('user-1')).rejects.toBeInstanceOf(
+      ServiceUnavailableException,
+    );
+  });
+});
+
+describe('DispatchController — GET /dispatch/crew/:crewId/location (Module 9)', () => {
+  it('rejects an invalid crewId', async () => {
+    const dispatchService = { getCrewLocation: jest.fn() };
+    const controller = new DispatchController(dispatchService as any);
+
+    await expect(controller.getCrewLocation('bad id!')).rejects.toThrow('Invalid crewId');
+    expect(dispatchService.getCrewLocation).not.toHaveBeenCalled();
+  });
+
+  it('wraps the result with status success', async () => {
+    const dispatchService = {
+      getCrewLocation: jest.fn().mockResolvedValue({ crewId: 'user-1', online: false }),
+    };
+    const controller = new DispatchController(dispatchService as any);
+
+    expect(await controller.getCrewLocation('user-1')).toEqual({
+      status: 'success',
+      crewId: 'user-1',
+      online: false,
+    });
+  });
+});
+
 // ─── 5. Authentication Guard ──────────────────────────────────────────────────
 
 describe('InternalAuthGuard — authentication', () => {
   const TEST_SECRET = 'test-super-secret-key-for-unit-tests';
 
   function buildGuard(secret?: string) {
-    const configService = { get: jest.fn().mockReturnValue(secret ?? TEST_SECRET) };
+    const configService = {
+      get: jest.fn((key: string) => (key === 'JWT_ACCESS_SECRET' ? secret ?? TEST_SECRET : undefined)),
+    };
     return new InternalAuthGuard(configService as any);
   }
 
@@ -443,6 +682,22 @@ describe('InternalAuthGuard — authentication', () => {
     });
     const guard = buildGuard();
     expect(guard.canActivate(buildContext(`Bearer ${token}`))).toBe(true);
+  });
+
+  it('issues a development INTERNAL JWT accepted by the Dispatch guard', () => {
+    const originalEnv = process.env.NODE_ENV;
+    process.env.NODE_ENV = 'development';
+    try {
+      const controller = new DevAuthController({
+        get: jest.fn().mockReturnValue(TEST_SECRET),
+      } as any);
+      const { accessToken } = controller.generateDevToken();
+      const guard = buildGuard();
+
+      expect(guard.canActivate(buildContext(`Bearer ${accessToken}`))).toBe(true);
+    } finally {
+      process.env.NODE_ENV = originalEnv;
+    }
   });
 
   it('rejects application user JWTs for internal nearby-coordinate search', () => {
@@ -468,6 +723,101 @@ describe('InternalAuthGuard — authentication', () => {
       const guard = new InternalAuthGuard(configService as any);
       expect(guard.canActivate(buildContext(`Bearer ${apiKey}`))).toBe(true);
       expect(() => guard.canActivate(buildContext('Bearer invalid'))).toThrow('Invalid service credential');
+      const localJwt = jwt.sign(
+        { sub: 'simulator-unit', role: 'INTERNAL' },
+        TEST_SECRET,
+        { expiresIn: '1h' },
+      );
+      expect(() => guard.canActivate(buildContext(`Bearer ${localJwt}`))).toThrow(
+        'Invalid service credential',
+      );
+    } finally {
+      process.env.NODE_ENV = originalEnv;
+    }
+  });
+
+  it('accepts the configured internal API key in development', () => {
+    const originalEnv = process.env.NODE_ENV;
+    process.env.NODE_ENV = 'development';
+    const apiKey = 'local-internal-api-key-at-least-32-chars';
+    try {
+      const configService = {
+        get: jest.fn((key: string) =>
+          key === 'MAPS_INTERNAL_API_KEY' ? apiKey : undefined,
+        ),
+      };
+      const guard = new InternalAuthGuard(configService as any);
+      expect(guard.canActivate(buildContext(`Bearer ${apiKey}`))).toBe(true);
+      expect(() => guard.canActivate(buildContext('Bearer invalid-key'))).toThrow(
+        'Invalid service credential',
+      );
+    } finally {
+      process.env.NODE_ENV = originalEnv;
+    }
+  });
+
+  it('accepts the local INTERNAL JWT fallback when the shared API key is configured', () => {
+    const originalEnv = process.env.NODE_ENV;
+    process.env.NODE_ENV = 'development';
+    const apiKey = 'local-internal-api-key-at-least-32-chars';
+    try {
+      const configService = {
+        get: jest.fn((key: string) => {
+          if (key === 'MAPS_INTERNAL_API_KEY') return apiKey;
+          if (key === 'JWT_ACCESS_SECRET') return TEST_SECRET;
+          return undefined;
+        }),
+      };
+      const guard = new InternalAuthGuard(configService as any);
+      const token = jwt.sign(
+        { sub: 'simulator-unit', role: 'INTERNAL' },
+        TEST_SECRET,
+        { expiresIn: '1h' },
+      );
+
+      expect(guard.canActivate(buildContext(`Bearer ${token}`))).toBe(true);
+      expect(() => guard.canActivate(buildContext('Bearer wrong-api-key'))).toThrow(
+        'Invalid service credential',
+      );
+    } finally {
+      process.env.NODE_ENV = originalEnv;
+    }
+  });
+
+  // Module 9: backend's MAPS_INTERNAL_API_KEY must work in development too.
+  it('accepts the service key in local development so obpark-backend can call maps', () => {
+    const apiKey = 'service-to-service-key-0123456789-abcdef';
+    const configService = {
+      get: jest.fn((key: string) =>
+        key === 'MAPS_INTERNAL_API_KEY' ? apiKey : TEST_SECRET,
+      ),
+    };
+    const guard = new InternalAuthGuard(configService as any);
+    expect(guard.canActivate(buildContext(`Bearer ${apiKey}`))).toBe(true);
+  });
+
+  // Module 9: a key shorter than 32 characters is never trusted.
+  it('ignores a service key shorter than 32 characters', () => {
+    const shortKey = 'too-short-key';
+    const configService = {
+      get: jest.fn((key: string) =>
+        key === 'MAPS_INTERNAL_API_KEY' ? shortKey : TEST_SECRET,
+      ),
+    };
+    const guard = new InternalAuthGuard(configService as any);
+    expect(() => guard.canActivate(buildContext(`Bearer ${shortKey}`))).toThrow('Invalid token');
+  });
+
+  // Module 9: production without a configured key must fail closed (503), not let calls through.
+  it('returns 503 outside local environments when the service key is not configured', () => {
+    const originalEnv = process.env.NODE_ENV;
+    process.env.NODE_ENV = 'production';
+    try {
+      const configService = { get: jest.fn().mockReturnValue(undefined) };
+      const guard = new InternalAuthGuard(configService as any);
+      expect(() => guard.canActivate(buildContext('Bearer any-token'))).toThrow(
+        'Internal dispatch authentication is not configured',
+      );
     } finally {
       process.env.NODE_ENV = originalEnv;
     }

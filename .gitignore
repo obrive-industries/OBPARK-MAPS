@@ -8,6 +8,10 @@
 /.pnp
 .pnp.js
 
+# Local pnpm files (this project uses npm and package-lock.json)
+/pnpm-lock.yaml
+/pnpm-workspace.yaml
+
 # Environment variables and secrets
 .env
 .env.local

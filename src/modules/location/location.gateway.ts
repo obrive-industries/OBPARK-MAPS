@@ -147,20 +147,7 @@ export class LocationGateway
   }
 
   handleDisconnect(client: Socket) {
-    const now = Date.now();
-    const configuredMinInterval = Number(process.env.LOCATION_MIN_PING_INTERVAL_MS ?? 250);
-    const minInterval =
-      Number.isInteger(configuredMinInterval) &&
-      configuredMinInterval >= 100 &&
-      configuredMinInterval <= 5000
-        ? configuredMinInterval
-        : 250;
-    const previousPingAt = Number(client.data?.lastLocationPingAt ?? 0);
-    if (previousPingAt > 0 && now - previousPingAt < minInterval) {
-      return { status: 'error:rate_limited', serverTimestamp: now };
-    }
-    client.data.lastLocationPingAt = now;
-
+    // [AUDIT-FIX-MAPS-03] Always clean up socket maps on disconnect; the 15 s heartbeat expires naturally (M4 spec 6.4).
     const crewId =
       client.data?.crewId || this.socketCrewMap.get(client.id);
 
@@ -237,31 +224,44 @@ export class LocationGateway
       // 1. Updates Redis GEO (longitude first, latitude second) and sets 15-second TTL heartbeat
       await this.redisService.updateDriverLocation(crewId, latitude, longitude);
 
-      // 2. A crew location can only be broadcast into a booking room after the
-      // core backend confirms that this user is the assigned crew member.
+      // 2. Resolve active jobId:
+      // First check if payload explicitly sent jobId; if not, look up in Redis state bridge!
+      let activeJobId = dto.jobId;
+      if (!activeJobId) {
+        activeJobId = (await this.trackingService.getActiveJobForCrew(crewId)) || undefined;
+      }
+
       let trackingStatus: 'not_requested' | 'forwarded' | 'not_authorized' = 'not_requested';
-      if (dto.jobId && this.eventEmitter && (client.data.role === 'DRIVER' || client.data.role === 'MECHANIC')) {
-        const mayBroadcast = await this.trackingService.canAccessJob(client, dto.jobId, true);
-        if (mayBroadcast) {
+
+      // 3. If the driver has an active job, forward the telemetry immediately into the customer room!
+      if (activeJobId && this.eventEmitter) {
+        // If explicit jobId was provided by client, keep the existing security authorization check
+        if (dto.jobId && (client.data.role === 'DRIVER' || client.data.role === 'MECHANIC')) {
+          const mayBroadcast = await this.trackingService.canAccessJob(client, dto.jobId, true);
+          if (!mayBroadcast) {
+            trackingStatus = 'not_authorized';
+          }
+        }
+
+        if (trackingStatus !== 'not_authorized') {
           const broadcast: CrewLocationBroadcastDto = {
-            jobId: dto.jobId,
+            jobId: activeJobId,
             crewId,
             latitude,
             longitude,
-            heading: dto.heading,
-            speed: dto.speed,
+            heading: dto.heading ?? 0,
+            speed: dto.speed ?? 0,
             timestamp: dto.timestamp || new Date().toISOString(),
           };
+          // Emits in-process event; TrackingGateway picks it up and sends to room:job_{jobId}
           this.eventEmitter.emit(JOB_LOCATION_UPDATE_EVENT, broadcast);
           trackingStatus = 'forwarded';
-        } else {
-          trackingStatus = 'not_authorized';
         }
       } else if (dto.jobId) {
         trackingStatus = 'not_authorized';
       }
 
-      // 3. Emit matching simulator event
+      // 4. Emit matching simulator event
       client.emit('location:ack', {
         status: 'success',
         crewId,
