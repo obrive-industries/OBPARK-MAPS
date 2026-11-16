@@ -1,16 +1,19 @@
-import Redis from 'ioredis';
-import { ConfigService } from '@nestjs/config';
-import { EventEmitter2 } from '@nestjs/event-emitter';
-import { LocationGateway } from '../location/location.gateway';
-import { RedisService } from '../../redis/redis.service';
-import { TrackingService } from '../tracking/tracking.service';
-import { DispatchService } from '../dispatch/dispatch.service';
-import { DispatchController } from '../dispatch/dispatch.controller';
-import { TrackingController } from '../tracking/tracking.controller';
-import { InternalAuthGuard } from '../dispatch/guards/internal-auth.guard';
-import { JOB_LOCATION_UPDATE_EVENT, CrewLocationBroadcastDto } from '../tracking/dto/crew-location-broadcast.dto';
-import { ExecutionContext, UnauthorizedException } from '@nestjs/common';
-import * as jwt from 'jsonwebtoken';
+import Redis from "ioredis";
+import { ConfigService } from "@nestjs/config";
+import { EventEmitter2 } from "@nestjs/event-emitter";
+import { LocationGateway } from "../location/location.gateway";
+import { RedisService } from "../../redis/redis.service";
+import { TrackingService } from "../tracking/tracking.service";
+import { DispatchService } from "../dispatch/dispatch.service";
+import { DispatchController } from "../dispatch/dispatch.controller";
+import { TrackingController } from "../tracking/tracking.controller";
+import { InternalAuthGuard } from "../dispatch/guards/internal-auth.guard";
+import {
+  JOB_LOCATION_UPDATE_EVENT,
+  CrewLocationBroadcastDto,
+} from "../tracking/dto/crew-location-broadcast.dto";
+import { ExecutionContext, UnauthorizedException } from "@nestjs/common";
+import * as jwt from "jsonwebtoken";
 
 /**
  * Cross-Module Unified Integration & Communication Test Suite
@@ -22,7 +25,7 @@ import * as jwt from 'jsonwebtoken';
  *  4. Module 9: Security Surveillance (Admin radar & single-crew location monitoring)
  *  5. Shared InternalAuthGuard (Service-to-service authentication across modules)
  */
-describe('Unified Cross-Module Communication & End-to-End Interoperability', () => {
+describe("Unified Cross-Module Communication & End-to-End Interoperability", () => {
   let redisClient: Redis;
   let redisService: RedisService;
   let configService: ConfigService;
@@ -34,13 +37,13 @@ describe('Unified Cross-Module Communication & End-to-End Interoperability', () 
   let trackingController: TrackingController;
   let internalAuthGuard: InternalAuthGuard;
 
-  const REDIS_HOST = process.env.REDIS_HOST || '127.0.0.1';
+  const REDIS_HOST = process.env.REDIS_HOST || "127.0.0.1";
   const REDIS_PORT = Number(process.env.REDIS_PORT) || 6379;
-  const TEST_JWT_SECRET = 'unified-cross-module-test-secret-32-chars!';
-  const SERVICE_API_KEY = 'service-to-service-key-0123456789-abcdef';
+  const TEST_JWT_SECRET = "unified-cross-module-test-secret-32-chars!";
+  const SERVICE_API_KEY = "service-to-service-key-0123456789-abcdef";
 
   const CREW_ID = `test_unified_crew_${Date.now()}`;
-  const JOB_ID = 'e4a5b6c7-d8e9-4f0a-1b2c-3d4e5f6a7b8c';
+  const JOB_ID = "e4a5b6c7-d8e9-4f0a-1b2c-3d4e5f6a7b8c";
   const CONNAUGHT_PLACE_LAT = 28.6328;
   const CONNAUGHT_PLACE_LNG = 77.2195;
 
@@ -55,14 +58,14 @@ describe('Unified Cross-Module Communication & End-to-End Interoperability', () 
     });
 
     const ping = await redisClient.ping();
-    expect(ping).toBe('PONG');
+    expect(ping).toBe("PONG");
 
     configService = {
       get: jest.fn((key: string) => {
-        if (key === 'JWT_ACCESS_SECRET') return TEST_JWT_SECRET;
-        if (key === 'MAPS_INTERNAL_API_KEY') return SERVICE_API_KEY;
-        if (key === 'REDIS_HOST') return REDIS_HOST;
-        if (key === 'REDIS_PORT') return REDIS_PORT;
+        if (key === "JWT_ACCESS_SECRET") return TEST_JWT_SECRET;
+        if (key === "MAPS_INTERNAL_API_KEY") return SERVICE_API_KEY;
+        if (key === "REDIS_HOST") return REDIS_HOST;
+        if (key === "REDIS_PORT") return REDIS_PORT;
         return null;
       }),
     } as unknown as ConfigService;
@@ -71,9 +74,12 @@ describe('Unified Cross-Module Communication & End-to-End Interoperability', () 
     (redisService as any).client = redisClient;
 
     eventEmitter = new EventEmitter2();
-    eventEmitter.on(JOB_LOCATION_UPDATE_EVENT, (payload: CrewLocationBroadcastDto) => {
-      emittedBroadcasts.push(payload);
-    });
+    eventEmitter.on(
+      JOB_LOCATION_UPDATE_EVENT,
+      (payload: CrewLocationBroadcastDto) => {
+        emittedBroadcasts.push(payload);
+      },
+    );
 
     trackingService = new TrackingService(configService, redisService);
     locationGateway = new LocationGateway(
@@ -89,21 +95,21 @@ describe('Unified Cross-Module Communication & End-to-End Interoperability', () 
   });
 
   afterAll(async () => {
-    await redisClient.zrem('crew:geo:locations', CREW_ID);
+    await redisClient.zrem("crew:geo:locations", CREW_ID);
     await redisClient.del(`crew:heartbeat:${CREW_ID}`);
     await redisClient.del(`crew:active_job:${CREW_ID}`);
     await redisClient.quit();
   });
 
-  describe('1. Module 8 & Module 4 Interoperability: Active Job Telemetry Bridge', () => {
-    it('binds an active job to crew via TrackingController/TrackingService in Redis', async () => {
+  describe("1. Module 8 & Module 4 Interoperability: Active Job Telemetry Bridge", () => {
+    it("binds an active job to crew via TrackingController/TrackingService in Redis", async () => {
       const response = await trackingController.bindJob({
         crewId: CREW_ID,
         jobId: JOB_ID,
       });
 
       expect(response).toEqual({
-        status: 'success',
+        status: "success",
         message: `Crew ${CREW_ID} bound to job ${JOB_ID}`,
         timestamp: expect.any(String),
       });
@@ -112,12 +118,12 @@ describe('Unified Cross-Module Communication & End-to-End Interoperability', () 
       expect(activeJob).toBe(JOB_ID);
     });
 
-    it('resolves omitted jobId from Redis and forwards telemetry to tracking event bridge', async () => {
+    it("resolves omitted jobId from Redis and forwards telemetry to tracking event bridge", async () => {
       emittedBroadcasts.length = 0;
 
       const mockClient: any = {
-        id: 'socket_unified_crew_001',
-        data: { crewId: CREW_ID, role: 'DRIVER', authenticated: true },
+        id: "socket_unified_crew_001",
+        data: { crewId: CREW_ID, role: "DRIVER", authenticated: true },
         handshake: { auth: {}, headers: {}, query: {} },
         emit: jest.fn(),
       };
@@ -125,7 +131,7 @@ describe('Unified Cross-Module Communication & End-to-End Interoperability', () 
       // Register connection in gateway
       (locationGateway as any).trackCrewSocket(CREW_ID, mockClient.id);
 
-      const emitSpy = jest.spyOn(eventEmitter, 'emit');
+      const emitSpy = jest.spyOn(eventEmitter, "emit");
 
       // Ping GPS coordinates WITHOUT jobId
       const pingResult = await locationGateway.handleLocationPing(mockClient, {
@@ -134,8 +140,11 @@ describe('Unified Cross-Module Communication & End-to-End Interoperability', () 
         longitude: CONNAUGHT_PLACE_LNG,
       } as any);
 
-      expect(pingResult.status).toBe('acknowledged');
-      expect(mockClient.emit).toHaveBeenCalledWith('location:ack', expect.anything());
+      expect(pingResult.status).toBe("acknowledged");
+      expect(mockClient.emit).toHaveBeenCalledWith(
+        "location:ack",
+        expect.anything(),
+      );
 
       // Module 8 Bridge verification: LocationGateway resolved JOB_ID from Redis
       expect(emitSpy).toHaveBeenCalledWith(
@@ -150,8 +159,8 @@ describe('Unified Cross-Module Communication & End-to-End Interoperability', () 
     });
   });
 
-  describe('2. Module 4 & Module 2 Interoperability: Proximity Dispatch Discovery', () => {
-    it('discovers ingested crew location within radius with active heartbeat', async () => {
+  describe("2. Module 4 & Module 2 Interoperability: Proximity Dispatch Discovery", () => {
+    it("discovers ingested crew location within radius with active heartbeat", async () => {
       // Search near Connaught Place (1 km radius)
       const nearby = await dispatchService.findNearbyCrew(
         CONNAUGHT_PLACE_LAT + 0.005,
@@ -160,22 +169,30 @@ describe('Unified Cross-Module Communication & End-to-End Interoperability', () 
         10,
       );
 
-      expect(nearby.status).toBe('success');
+      expect(nearby.status).toBe("success");
       expect(nearby.totalFound).toBeGreaterThanOrEqual(1);
 
-      const foundCandidate = nearby.candidates.find((c) => c.crewId === CREW_ID);
+      const foundCandidate = nearby.candidates.find(
+        (c) => c.crewId === CREW_ID,
+      );
       expect(foundCandidate).toBeDefined();
-      expect(foundCandidate?.coordinates.latitude).toBeCloseTo(CONNAUGHT_PLACE_LAT, 4);
-      expect(foundCandidate?.coordinates.longitude).toBeCloseTo(CONNAUGHT_PLACE_LNG, 4);
+      expect(foundCandidate?.coordinates.latitude).toBeCloseTo(
+        CONNAUGHT_PLACE_LAT,
+        4,
+      );
+      expect(foundCandidate?.coordinates.longitude).toBeCloseTo(
+        CONNAUGHT_PLACE_LNG,
+        4,
+      );
       expect(foundCandidate?.distanceKm).toBeLessThan(2.0);
     });
   });
 
-  describe('3. Module 4 & Module 9 Interoperability: Admin Surveillance Radar', () => {
-    it('discovers online crew in active drivers surveillance radar (GET /dispatch/active-drivers)', async () => {
+  describe("3. Module 4 & Module 9 Interoperability: Admin Surveillance Radar", () => {
+    it("discovers online crew in active drivers surveillance radar (GET /dispatch/active-drivers)", async () => {
       const radar = await dispatchController.getActiveDrivers();
 
-      expect(radar.status).toBe('success');
+      expect(radar.status).toBe("success");
       expect(radar.totalOnline).toBeGreaterThanOrEqual(1);
 
       const driver = radar.drivers.find((d) => d.crewId === CREW_ID);
@@ -184,10 +201,10 @@ describe('Unified Cross-Module Communication & End-to-End Interoperability', () 
       expect(driver?.longitude).toBeCloseTo(CONNAUGHT_PLACE_LNG, 4);
     });
 
-    it('fetches single crew live position and last ping timestamp (GET /dispatch/crew/:crewId/location)', async () => {
+    it("fetches single crew live position and last ping timestamp (GET /dispatch/crew/:crewId/location)", async () => {
       const crewStatus = await dispatchController.getCrewLocation(CREW_ID);
 
-      expect(crewStatus.status).toBe('success');
+      expect(crewStatus.status).toBe("success");
       expect(crewStatus.crewId).toBe(CREW_ID);
       expect(crewStatus.online).toBe(true);
 
@@ -202,11 +219,13 @@ describe('Unified Cross-Module Communication & End-to-End Interoperability', () 
     });
   });
 
-  describe('4. Lifecycle & Offline Handling: Job Release and Graceful Disconnect', () => {
-    it('releases active job via TrackingController', async () => {
-      const releaseResponse = await trackingController.releaseJob({ crewId: CREW_ID });
+  describe("4. Lifecycle & Offline Handling: Job Release and Graceful Disconnect", () => {
+    it("releases active job via TrackingController", async () => {
+      const releaseResponse = await trackingController.releaseJob({
+        crewId: CREW_ID,
+      });
       expect(releaseResponse).toEqual({
-        status: 'success',
+        status: "success",
         message: `Active job released for crew ${CREW_ID}`,
         timestamp: expect.any(String),
       });
@@ -215,16 +234,16 @@ describe('Unified Cross-Module Communication & End-to-End Interoperability', () 
       expect(activeJob).toBeNull();
     });
 
-    it('removes crew from geo-index and surveillance when crew goes offline', async () => {
+    it("removes crew from geo-index and surveillance when crew goes offline", async () => {
       const mockClient: any = {
-        id: 'socket_unified_crew_001',
+        id: "socket_unified_crew_001",
         data: { crewId: CREW_ID, authenticated: true },
         emit: jest.fn(),
       };
 
       await locationGateway.handleGoOffline(mockClient);
-      expect(mockClient.emit).toHaveBeenCalledWith('crew:offline_ack', {
-        status: 'offline',
+      expect(mockClient.emit).toHaveBeenCalledWith("crew:offline_ack", {
+        status: "offline",
         crewId: CREW_ID,
         timestamp: expect.any(String),
       });
@@ -240,12 +259,14 @@ describe('Unified Cross-Module Communication & End-to-End Interoperability', () 
         5.0,
         10,
       );
-      const foundCandidate = nearby.candidates.find((c) => c.crewId === CREW_ID);
+      const foundCandidate = nearby.candidates.find(
+        (c) => c.crewId === CREW_ID,
+      );
       expect(foundCandidate).toBeUndefined();
     });
   });
 
-  describe('5. Shared InternalAuthGuard Across Dispatch & Tracking Endpoints', () => {
+  describe("5. Shared InternalAuthGuard Across Dispatch & Tracking Endpoints", () => {
     function buildContext(authHeader?: string): ExecutionContext {
       return {
         switchToHttp: () => ({
@@ -256,23 +277,29 @@ describe('Unified Cross-Module Communication & End-to-End Interoperability', () 
       } as unknown as ExecutionContext;
     }
 
-    it('authorizes requests with MAPS_INTERNAL_API_KEY', () => {
-      expect(internalAuthGuard.canActivate(buildContext(`Bearer ${SERVICE_API_KEY}`))).toBe(true);
+    it("authorizes requests with MAPS_INTERNAL_API_KEY", () => {
+      expect(
+        internalAuthGuard.canActivate(
+          buildContext(`Bearer ${SERVICE_API_KEY}`),
+        ),
+      ).toBe(true);
     });
 
-    it('authorizes requests with local simulator INTERNAL JWT', () => {
+    it("authorizes requests with local simulator INTERNAL JWT", () => {
       const token = jwt.sign(
-        { sub: 'simulator-dev-user', role: 'INTERNAL' },
+        { sub: "simulator-dev-user", role: "INTERNAL" },
         TEST_JWT_SECRET,
-        { expiresIn: '1h', algorithm: 'HS256' },
+        { expiresIn: "1h", algorithm: "HS256" },
       );
-      expect(internalAuthGuard.canActivate(buildContext(`Bearer ${token}`))).toBe(true);
+      expect(
+        internalAuthGuard.canActivate(buildContext(`Bearer ${token}`)),
+      ).toBe(true);
     });
 
-    it('rejects unauthorized requests with invalid credentials', () => {
-      expect(() => internalAuthGuard.canActivate(buildContext('Bearer wrong-key'))).toThrow(
-        UnauthorizedException,
-      );
+    it("rejects unauthorized requests with invalid credentials", () => {
+      expect(() =>
+        internalAuthGuard.canActivate(buildContext("Bearer wrong-key")),
+      ).toThrow(UnauthorizedException);
     });
   });
 });

@@ -17,7 +17,7 @@ export interface GeoSearchEntry {
 }
 
 export interface NearbyCrewResult {
-  status: 'success';
+  status: "success";
   origin: {
     latitude: number;
     longitude: number;
@@ -36,7 +36,7 @@ export interface OnlineCrewLocation {
 
 // Module 9: response of GET /dispatch/active-drivers.
 export interface ActiveDriversResponseDto {
-  status: 'success';
+  status: "success";
   totalOnline: number;
   drivers: OnlineCrewLocation[];
 }

@@ -1,22 +1,22 @@
-import { Test, TestingModule } from '@nestjs/testing';
-import { ConfigService } from '@nestjs/config';
-import { EventEmitter2 } from '@nestjs/event-emitter';
-import { LocationGateway } from './location.gateway';
-import { RedisService } from '../../redis/redis.service';
-import { TrackingService } from '../tracking/tracking.service';
-import { LocationPingDto } from './dto/location-ping.dto';
-import { validate } from 'class-validator';
-import { plainToInstance } from 'class-transformer';
-import * as jwt from 'jsonwebtoken';
+import { Test, TestingModule } from "@nestjs/testing";
+import { ConfigService } from "@nestjs/config";
+import { EventEmitter2 } from "@nestjs/event-emitter";
+import { LocationGateway } from "./location.gateway";
+import { RedisService } from "../../redis/redis.service";
+import { TrackingService } from "../tracking/tracking.service";
+import { LocationPingDto } from "./dto/location-ping.dto";
+import { validate } from "class-validator";
+import { plainToInstance } from "class-transformer";
+import * as jwt from "jsonwebtoken";
 
-describe('LocationGateway Unit Tests', () => {
+describe("LocationGateway Unit Tests", () => {
   let gateway: LocationGateway;
   let redisServiceMock: Partial<RedisService>;
   let configServiceMock: Partial<ConfigService>;
   let trackingServiceMock: Partial<TrackingService>;
   let eventEmitterMock: { emit: jest.Mock };
 
-  const TEST_SECRET = 'test-jwt-secret-xyz-123456789012';
+  const TEST_SECRET = "test-jwt-secret-xyz-123456789012";
 
   beforeEach(async () => {
     redisServiceMock = {
@@ -33,7 +33,7 @@ describe('LocationGateway Unit Tests', () => {
 
     configServiceMock = {
       get: jest.fn((key: string) => {
-        if (key === 'JWT_ACCESS_SECRET') return TEST_SECRET;
+        if (key === "JWT_ACCESS_SECRET") return TEST_SECRET;
         return null;
       }),
     };
@@ -55,23 +55,23 @@ describe('LocationGateway Unit Tests', () => {
     jest.clearAllMocks();
   });
 
-  describe('Lifecycle & Initialization', () => {
-    it('should be defined and initialize successfully', () => {
+  describe("Lifecycle & Initialization", () => {
+    it("should be defined and initialize successfully", () => {
       expect(gateway).toBeDefined();
       expect(() => gateway.afterInit()).not.toThrow();
     });
   });
 
-  describe('Connection & Handshake Authentication', () => {
-    it('should authenticate client with valid JWT in handshake auth token', () => {
+  describe("Connection & Handshake Authentication", () => {
+    it("should authenticate client with valid JWT in handshake auth token", () => {
       const token = jwt.sign(
-        { sub: 'crew_conn_01', crewId: 'crew_conn_01', role: 'DRIVER' },
+        { sub: "crew_conn_01", crewId: "crew_conn_01", role: "DRIVER" },
         TEST_SECRET,
-        { algorithm: 'HS256', expiresIn: '1h' },
+        { algorithm: "HS256", expiresIn: "1h" },
       );
 
       const clientMock: any = {
-        id: 'socket_1',
+        id: "socket_1",
         handshake: {
           auth: { token },
           headers: {},
@@ -82,20 +82,20 @@ describe('LocationGateway Unit Tests', () => {
 
       gateway.handleConnection(clientMock);
 
-      expect(clientMock.data.crewId).toBe('crew_conn_01');
+      expect(clientMock.data.crewId).toBe("crew_conn_01");
       expect(clientMock.data.authenticated).toBe(true);
       expect(clientMock.disconnect).not.toHaveBeenCalled();
     });
 
-    it('should authenticate client with Bearer token in handshake headers', () => {
+    it("should authenticate client with Bearer token in handshake headers", () => {
       const token = jwt.sign(
-        { sub: 'crew_conn_02', role: 'MECHANIC' },
+        { sub: "crew_conn_02", role: "MECHANIC" },
         TEST_SECRET,
-        { algorithm: 'HS256', expiresIn: '1h' },
+        { algorithm: "HS256", expiresIn: "1h" },
       );
 
       const clientMock: any = {
-        id: 'socket_2',
+        id: "socket_2",
         handshake: {
           auth: {},
           headers: {
@@ -108,18 +108,18 @@ describe('LocationGateway Unit Tests', () => {
 
       gateway.handleConnection(clientMock);
 
-      expect(clientMock.data.crewId).toBe('crew_conn_02');
+      expect(clientMock.data.crewId).toBe("crew_conn_02");
       expect(clientMock.data.authenticated).toBe(true);
       expect(clientMock.disconnect).not.toHaveBeenCalled();
     });
 
-    it('should disconnect unauthenticated connection in production mode', () => {
+    it("should disconnect unauthenticated connection in production mode", () => {
       const originalEnv = process.env.NODE_ENV;
-      process.env.NODE_ENV = 'production';
+      process.env.NODE_ENV = "production";
 
       try {
         const clientMock: any = {
-          id: 'socket_prod_unauth',
+          id: "socket_prod_unauth",
           handshake: { auth: {}, headers: {} },
           data: {},
           disconnect: jest.fn(),
@@ -133,15 +133,15 @@ describe('LocationGateway Unit Tests', () => {
       }
     });
 
-    it('should disconnect invalid token connection in production mode', () => {
+    it("should disconnect invalid token connection in production mode", () => {
       const originalEnv = process.env.NODE_ENV;
-      process.env.NODE_ENV = 'production';
+      process.env.NODE_ENV = "production";
 
       try {
         const clientMock: any = {
-          id: 'socket_prod_bad_token',
+          id: "socket_prod_bad_token",
           handshake: {
-            auth: { token: 'invalid.jwt.token' },
+            auth: { token: "invalid.jwt.token" },
             headers: {},
           },
           data: {},
@@ -156,15 +156,19 @@ describe('LocationGateway Unit Tests', () => {
       }
     });
 
-    it('should reject a customer access token on the location namespace', () => {
+    it("should reject a customer access token on the location namespace", () => {
       const token = jwt.sign(
-        { sub: 'customer_01', role: 'CUSTOMER' },
+        { sub: "customer_01", role: "CUSTOMER" },
         TEST_SECRET,
-        { algorithm: 'HS256', expiresIn: '1h' },
+        { algorithm: "HS256", expiresIn: "1h" },
       );
       const clientMock: any = {
-        id: 'socket_customer',
-        handshake: { auth: { token }, headers: {}, query: { crewId: 'spoofed_crew' } },
+        id: "socket_customer",
+        handshake: {
+          auth: { token },
+          headers: {},
+          query: { crewId: "spoofed_crew" },
+        },
         data: {},
         disconnect: jest.fn(),
       };
@@ -175,10 +179,14 @@ describe('LocationGateway Unit Tests', () => {
       expect(clientMock.data.crewId).toBeUndefined();
     });
 
-    it('should not fall back to a query crewId when a supplied JWT is invalid', () => {
+    it("should not fall back to a query crewId when a supplied JWT is invalid", () => {
       const clientMock: any = {
-        id: 'socket_bad_token_with_query',
-        handshake: { auth: { token: 'invalid.jwt.token' }, headers: {}, query: { crewId: 'spoofed_crew' } },
+        id: "socket_bad_token_with_query",
+        handshake: {
+          auth: { token: "invalid.jwt.token" },
+          headers: {},
+          query: { crewId: "spoofed_crew" },
+        },
         data: {},
         disconnect: jest.fn(),
       };
@@ -189,17 +197,17 @@ describe('LocationGateway Unit Tests', () => {
       expect(clientMock.data.crewId).toBeUndefined();
     });
 
-    it('should accept the simulator crewId query without a token in development', () => {
+    it("should accept the simulator crewId query without a token in development", () => {
       const originalEnv = process.env.NODE_ENV;
-      process.env.NODE_ENV = 'development';
+      process.env.NODE_ENV = "development";
 
       try {
         const clientMock: any = {
-          id: 'socket_simulator_query',
+          id: "socket_simulator_query",
           handshake: {
             auth: {},
             headers: {},
-            query: { crewId: 'crew_driver_101' },
+            query: { crewId: "crew_driver_101" },
           },
           data: {},
           disconnect: jest.fn(),
@@ -207,8 +215,8 @@ describe('LocationGateway Unit Tests', () => {
 
         gateway.handleConnection(clientMock);
 
-        expect(clientMock.data.crewId).toBe('crew_driver_101');
-        expect(clientMock.data.role).toBe('INTERNAL');
+        expect(clientMock.data.crewId).toBe("crew_driver_101");
+        expect(clientMock.data.role).toBe("INTERNAL");
         expect(clientMock.data.authenticated).toBe(true);
         expect(clientMock.disconnect).not.toHaveBeenCalled();
       } finally {
@@ -217,15 +225,15 @@ describe('LocationGateway Unit Tests', () => {
     });
   });
 
-  describe('LocationPingDto Validation', () => {
-    it('should validate valid GPS coordinates and payload', async () => {
+  describe("LocationPingDto Validation", () => {
+    it("should validate valid GPS coordinates and payload", async () => {
       const dto = plainToInstance(LocationPingDto, {
-        crewId: 'crew_val_01',
+        crewId: "crew_val_01",
         latitude: 28.6304,
         longitude: 77.2177,
         heading: 90,
         speed: 35.5,
-        jobId: '123e4567-e89b-42d3-a456-426614174000',
+        jobId: "123e4567-e89b-42d3-a456-426614174000",
         timestamp: new Date().toISOString(),
       });
 
@@ -233,9 +241,9 @@ describe('LocationGateway Unit Tests', () => {
       expect(errors.length).toBe(0);
     });
 
-    it('should reject invalid latitude (> 90 or < -90)', async () => {
+    it("should reject invalid latitude (> 90 or < -90)", async () => {
       const dtoHigh = plainToInstance(LocationPingDto, {
-        crewId: 'crew_val_02',
+        crewId: "crew_val_02",
         latitude: 91.5,
         longitude: 77.2177,
       });
@@ -243,7 +251,7 @@ describe('LocationGateway Unit Tests', () => {
       expect(errorsHigh.length).toBeGreaterThan(0);
 
       const dtoLow = plainToInstance(LocationPingDto, {
-        crewId: 'crew_val_03',
+        crewId: "crew_val_03",
         latitude: -95.0,
         longitude: 77.2177,
       });
@@ -251,9 +259,9 @@ describe('LocationGateway Unit Tests', () => {
       expect(errorsLow.length).toBeGreaterThan(0);
     });
 
-    it('should reject invalid longitude (> 180 or < -180)', async () => {
+    it("should reject invalid longitude (> 180 or < -180)", async () => {
       const dtoHigh = plainToInstance(LocationPingDto, {
-        crewId: 'crew_val_04',
+        crewId: "crew_val_04",
         latitude: 28.6304,
         longitude: 181.2,
       });
@@ -261,7 +269,7 @@ describe('LocationGateway Unit Tests', () => {
       expect(errorsHigh.length).toBeGreaterThan(0);
 
       const dtoLow = plainToInstance(LocationPingDto, {
-        crewId: 'crew_val_05',
+        crewId: "crew_val_05",
         latitude: 28.6304,
         longitude: -185.0,
       });
@@ -269,9 +277,9 @@ describe('LocationGateway Unit Tests', () => {
       expect(errorsLow.length).toBeGreaterThan(0);
     });
 
-    it('should reject empty or missing crewId', async () => {
+    it("should reject empty or missing crewId", async () => {
       const dtoEmpty = plainToInstance(LocationPingDto, {
-        crewId: '',
+        crewId: "",
         latitude: 28.6304,
         longitude: 77.2177,
       });
@@ -280,53 +288,53 @@ describe('LocationGateway Unit Tests', () => {
     });
   });
 
-  describe('handleLocationPing event', () => {
-    it('should process valid location ping and update Redis', async () => {
+  describe("handleLocationPing event", () => {
+    it("should process valid location ping and update Redis", async () => {
       const clientMock: any = {
-        id: 'sock_ping_01',
-        data: { crewId: 'driver_delhi_1' },
+        id: "sock_ping_01",
+        data: { crewId: "driver_delhi_1" },
         emit: jest.fn(),
       };
 
       const payload = {
-        crewId: 'driver_delhi_1',
+        crewId: "driver_delhi_1",
         latitude: 28.6304,
         longitude: 77.2177,
         heading: 120,
         speed: 40,
-        timestamp: '2026-10-27T10:00:00.000Z',
+        timestamp: "2026-10-27T10:00:00.000Z",
       };
 
       await gateway.handleLocationPing(clientMock, payload);
 
       expect(redisServiceMock.updateDriverLocation).toHaveBeenCalledTimes(1);
       expect(redisServiceMock.updateDriverLocation).toHaveBeenCalledWith(
-        'driver_delhi_1',
+        "driver_delhi_1",
         28.6304,
         77.2177,
       );
 
       expect(clientMock.emit).toHaveBeenCalledWith(
-        'location:ack',
+        "location:ack",
         expect.objectContaining({
-          status: 'success',
-          crewId: 'driver_delhi_1',
+          status: "success",
+          crewId: "driver_delhi_1",
           latitude: 28.6304,
           longitude: 77.2177,
-          timestamp: '2026-10-27T10:00:00.000Z',
+          timestamp: "2026-10-27T10:00:00.000Z",
         }),
       );
     });
 
-    it('should reject ping with invalid latitude without updating Redis', async () => {
+    it("should reject ping with invalid latitude without updating Redis", async () => {
       const clientMock: any = {
-        id: 'sock_ping_bad_lat',
-        data: { crewId: 'driver_bad_lat' },
+        id: "sock_ping_bad_lat",
+        data: { crewId: "driver_bad_lat" },
         emit: jest.fn(),
       };
 
       const payload = {
-        crewId: 'driver_bad_lat',
+        crewId: "driver_bad_lat",
         latitude: 105.0, // Invalid latitude > 90
         longitude: 77.2177,
       };
@@ -335,22 +343,22 @@ describe('LocationGateway Unit Tests', () => {
 
       expect(redisServiceMock.updateDriverLocation).not.toHaveBeenCalled();
       expect(clientMock.emit).toHaveBeenCalledWith(
-        'location:error',
+        "location:error",
         expect.objectContaining({
-          message: 'Invalid coordinate or crew identity payload',
+          message: "Invalid coordinate or crew identity payload",
         }),
       );
     });
 
-    it('should reject ping with invalid longitude without updating Redis', async () => {
+    it("should reject ping with invalid longitude without updating Redis", async () => {
       const clientMock: any = {
-        id: 'sock_ping_bad_lon',
-        data: { crewId: 'driver_bad_lon' },
+        id: "sock_ping_bad_lon",
+        data: { crewId: "driver_bad_lon" },
         emit: jest.fn(),
       };
 
       const payload = {
-        crewId: 'driver_bad_lon',
+        crewId: "driver_bad_lon",
         latitude: 28.6304,
         longitude: -200.0, // Invalid longitude < -180
       };
@@ -359,16 +367,16 @@ describe('LocationGateway Unit Tests', () => {
 
       expect(redisServiceMock.updateDriverLocation).not.toHaveBeenCalled();
       expect(clientMock.emit).toHaveBeenCalledWith(
-        'location:error',
+        "location:error",
         expect.objectContaining({
-          message: 'Invalid coordinate or crew identity payload',
+          message: "Invalid coordinate or crew identity payload",
         }),
       );
     });
 
-    it('should reject non-object or null payload gracefully', async () => {
+    it("should reject non-object or null payload gracefully", async () => {
       const clientMock: any = {
-        id: 'sock_ping_null',
+        id: "sock_ping_null",
         data: {},
         emit: jest.fn(),
       };
@@ -376,187 +384,197 @@ describe('LocationGateway Unit Tests', () => {
       await gateway.handleLocationPing(clientMock, null as any);
 
       expect(redisServiceMock.updateDriverLocation).not.toHaveBeenCalled();
-      expect(clientMock.emit).toHaveBeenCalledWith('location:error', {
-        message: 'Invalid payload: expected JSON object',
+      expect(clientMock.emit).toHaveBeenCalledWith("location:error", {
+        message: "Invalid payload: expected JSON object",
       });
     });
 
-    it('should forward a booking location only after core API ownership authorization', async () => {
+    it("should forward a booking location only after core API ownership authorization", async () => {
       const clientMock: any = {
-        id: 'sock_ping_authorized',
+        id: "sock_ping_authorized",
         data: {
-          crewId: 'crew-123',
-          userId: 'user-123',
-          role: 'DRIVER',
-          accessToken: 'real-access-token',
+          crewId: "crew-123",
+          userId: "user-123",
+          role: "DRIVER",
+          accessToken: "real-access-token",
         },
         emit: jest.fn(),
       };
 
       await gateway.handleLocationPing(clientMock, {
-        crewId: 'crew-123',
+        crewId: "crew-123",
         latitude: 28.6304,
         longitude: 77.2177,
-        jobId: '123e4567-e89b-42d3-a456-426614174000',
+        jobId: "123e4567-e89b-42d3-a456-426614174000",
       });
 
       expect(trackingServiceMock.canAccessJob).toHaveBeenCalledWith(
         clientMock,
-        '123e4567-e89b-42d3-a456-426614174000',
+        "123e4567-e89b-42d3-a456-426614174000",
         true,
       );
       expect(eventEmitterMock.emit).toHaveBeenCalledWith(
-        'job.location_update',
+        "job.location_update",
         expect.objectContaining({
-          jobId: '123e4567-e89b-42d3-a456-426614174000',
-          crewId: 'crew-123',
+          jobId: "123e4567-e89b-42d3-a456-426614174000",
+          crewId: "crew-123",
         }),
       );
       expect(clientMock.emit).toHaveBeenCalledWith(
-        'location:ack',
-        expect.objectContaining({ trackingStatus: 'forwarded' }),
+        "location:ack",
+        expect.objectContaining({ trackingStatus: "forwarded" }),
       );
     });
 
-    it('should resolve active job from Redis state bridge when dto.jobId is omitted', async () => {
-      (trackingServiceMock.getActiveJobForCrew as jest.Mock).mockResolvedValueOnce(
-        '456e7890-e89b-42d3-a456-426614174999',
-      );
+    it("should resolve active job from Redis state bridge when dto.jobId is omitted", async () => {
+      (
+        trackingServiceMock.getActiveJobForCrew as jest.Mock
+      ).mockResolvedValueOnce("456e7890-e89b-42d3-a456-426614174999");
       const clientMock: any = {
-        id: 'sock_ping_redis_job',
+        id: "sock_ping_redis_job",
         data: {
-          crewId: 'crew-789',
-          userId: 'user-789',
-          role: 'DRIVER',
-          accessToken: 'real-access-token',
+          crewId: "crew-789",
+          userId: "user-789",
+          role: "DRIVER",
+          accessToken: "real-access-token",
         },
         emit: jest.fn(),
       };
 
       await gateway.handleLocationPing(clientMock, {
-        crewId: 'crew-789',
+        crewId: "crew-789",
         latitude: 28.6304,
         longitude: 77.2177,
       });
 
-      expect(trackingServiceMock.getActiveJobForCrew).toHaveBeenCalledWith('crew-789');
+      expect(trackingServiceMock.getActiveJobForCrew).toHaveBeenCalledWith(
+        "crew-789",
+      );
       // Zero database lookup: canAccessJob should NOT be called when resolved via trusted Redis bridge
       expect(trackingServiceMock.canAccessJob).not.toHaveBeenCalled();
       expect(eventEmitterMock.emit).toHaveBeenCalledWith(
-        'job.location_update',
+        "job.location_update",
         expect.objectContaining({
-          jobId: '456e7890-e89b-42d3-a456-426614174999',
-          crewId: 'crew-789',
+          jobId: "456e7890-e89b-42d3-a456-426614174999",
+          crewId: "crew-789",
         }),
       );
       expect(clientMock.emit).toHaveBeenCalledWith(
-        'location:ack',
-        expect.objectContaining({ trackingStatus: 'forwarded' }),
+        "location:ack",
+        expect.objectContaining({ trackingStatus: "forwarded" }),
       );
     });
 
-    it('should set trackingStatus to not_requested and not broadcast when crew has no active job and dto.jobId is omitted', async () => {
-      (trackingServiceMock.getActiveJobForCrew as jest.Mock).mockResolvedValueOnce(null);
+    it("should set trackingStatus to not_requested and not broadcast when crew has no active job and dto.jobId is omitted", async () => {
+      (
+        trackingServiceMock.getActiveJobForCrew as jest.Mock
+      ).mockResolvedValueOnce(null);
       const clientMock: any = {
-        id: 'sock_ping_idle',
+        id: "sock_ping_idle",
         data: {
-          crewId: 'crew-idle',
-          userId: 'user-idle',
-          role: 'DRIVER',
-          accessToken: 'real-access-token',
+          crewId: "crew-idle",
+          userId: "user-idle",
+          role: "DRIVER",
+          accessToken: "real-access-token",
         },
         emit: jest.fn(),
       };
 
       await gateway.handleLocationPing(clientMock, {
-        crewId: 'crew-idle',
+        crewId: "crew-idle",
         latitude: 28.6304,
         longitude: 77.2177,
       });
 
-      expect(trackingServiceMock.getActiveJobForCrew).toHaveBeenCalledWith('crew-idle');
+      expect(trackingServiceMock.getActiveJobForCrew).toHaveBeenCalledWith(
+        "crew-idle",
+      );
       expect(eventEmitterMock.emit).not.toHaveBeenCalled();
       expect(clientMock.emit).toHaveBeenCalledWith(
-        'location:ack',
-        expect.objectContaining({ trackingStatus: 'not_requested' }),
+        "location:ack",
+        expect.objectContaining({ trackingStatus: "not_requested" }),
       );
     });
 
-    it('should persist GPS but not broadcast a booking when core API denies crew access', async () => {
-      (trackingServiceMock.canAccessJob as jest.Mock).mockResolvedValueOnce(false);
+    it("should persist GPS but not broadcast a booking when core API denies crew access", async () => {
+      (trackingServiceMock.canAccessJob as jest.Mock).mockResolvedValueOnce(
+        false,
+      );
       const clientMock: any = {
-        id: 'sock_ping_denied',
+        id: "sock_ping_denied",
         data: {
-          crewId: 'crew-456',
-          userId: 'user-456',
-          role: 'DRIVER',
-          accessToken: 'real-access-token',
+          crewId: "crew-456",
+          userId: "user-456",
+          role: "DRIVER",
+          accessToken: "real-access-token",
         },
         emit: jest.fn(),
       };
 
       await gateway.handleLocationPing(clientMock, {
-        crewId: 'crew-456',
+        crewId: "crew-456",
         latitude: 28.6304,
         longitude: 77.2177,
-        jobId: '223e4567-e89b-42d3-a456-426614174001',
+        jobId: "223e4567-e89b-42d3-a456-426614174001",
       });
 
       expect(redisServiceMock.updateDriverLocation).toHaveBeenCalled();
       expect(eventEmitterMock.emit).not.toHaveBeenCalled();
       expect(clientMock.emit).toHaveBeenCalledWith(
-        'location:ack',
-        expect.objectContaining({ trackingStatus: 'not_authorized' }),
+        "location:ack",
+        expect.objectContaining({ trackingStatus: "not_authorized" }),
       );
     });
 
-    it('should handle Redis update errors safely', async () => {
-      (redisServiceMock.updateDriverLocation as jest.Mock).mockRejectedValueOnce(
-        new Error('Redis connection timed out'),
-      );
+    it("should handle Redis update errors safely", async () => {
+      (
+        redisServiceMock.updateDriverLocation as jest.Mock
+      ).mockRejectedValueOnce(new Error("Redis connection timed out"));
 
       const clientMock: any = {
-        id: 'sock_ping_err',
-        data: { crewId: 'driver_fail' },
+        id: "sock_ping_err",
+        data: { crewId: "driver_fail" },
         emit: jest.fn(),
       };
 
       await gateway.handleLocationPing(clientMock, {
-        crewId: 'driver_fail',
+        crewId: "driver_fail",
         latitude: 28.6304,
         longitude: 77.2177,
       });
 
-      expect(clientMock.emit).toHaveBeenCalledWith('location:error', {
-        message: 'Failed to persist location update',
+      expect(clientMock.emit).toHaveBeenCalledWith("location:error", {
+        message: "Failed to persist location update",
       });
     });
   });
 
-  describe('handleGoOffline event', () => {
-    it('should remove driver from Redis and emit crew:offline_ack', async () => {
+  describe("handleGoOffline event", () => {
+    it("should remove driver from Redis and emit crew:offline_ack", async () => {
       const clientMock: any = {
-        id: 'sock_offline_01',
-        data: { crewId: 'driver_off_1' },
+        id: "sock_offline_01",
+        data: { crewId: "driver_off_1" },
         emit: jest.fn(),
       };
 
-      await gateway.handleGoOffline(clientMock, { crewId: 'driver_off_1' });
+      await gateway.handleGoOffline(clientMock, { crewId: "driver_off_1" });
 
       expect(redisServiceMock.removeDriverLocation).toHaveBeenCalledTimes(1);
-      expect(redisServiceMock.removeDriverLocation).toHaveBeenCalledWith('driver_off_1');
+      expect(redisServiceMock.removeDriverLocation).toHaveBeenCalledWith(
+        "driver_off_1",
+      );
       expect(clientMock.emit).toHaveBeenCalledWith(
-        'crew:offline_ack',
+        "crew:offline_ack",
         expect.objectContaining({
-          status: 'offline',
-          crewId: 'driver_off_1',
+          status: "offline",
+          crewId: "driver_off_1",
         }),
       );
     });
 
-    it('should reject offline request if crewId is unknown', async () => {
+    it("should reject offline request if crewId is unknown", async () => {
       const clientMock: any = {
-        id: 'sock_offline_unknown',
+        id: "sock_offline_unknown",
         data: {},
         emit: jest.fn(),
       };
@@ -564,40 +582,48 @@ describe('LocationGateway Unit Tests', () => {
       await gateway.handleGoOffline(clientMock, {});
 
       expect(redisServiceMock.removeDriverLocation).not.toHaveBeenCalled();
-      expect(clientMock.emit).toHaveBeenCalledWith('location:error', {
-        message: 'Unknown crew identity for offline request',
+      expect(clientMock.emit).toHaveBeenCalledWith("location:error", {
+        message: "Unknown crew identity for offline request",
       });
     });
 
-    it('should ignore a crewId supplied by a socket without an authenticated identity', async () => {
+    it("should ignore a crewId supplied by a socket without an authenticated identity", async () => {
       const clientMock: any = {
-        id: 'sock_offline_spoof',
+        id: "sock_offline_spoof",
         data: {},
         emit: jest.fn(),
       };
 
-      await gateway.handleGoOffline(clientMock, { crewId: 'another_crew' });
+      await gateway.handleGoOffline(clientMock, { crewId: "another_crew" });
 
       expect(redisServiceMock.removeDriverLocation).not.toHaveBeenCalled();
-      expect(clientMock.emit).toHaveBeenCalledWith('location:error', {
-        message: 'Unknown crew identity for offline request',
+      expect(clientMock.emit).toHaveBeenCalledWith("location:error", {
+        message: "Unknown crew identity for offline request",
       });
     });
   });
 
-  describe('handleDisconnect & Multi-Socket Lifecycle', () => {
-    it('should handle multi-socket connections safely without deleting active presence', async () => {
-      const client1: any = { id: 'sock_multi_1', data: { crewId: 'crew_multi_tab' }, emit: jest.fn() };
-      const client2: any = { id: 'sock_multi_2', data: { crewId: 'crew_multi_tab' }, emit: jest.fn() };
+  describe("handleDisconnect & Multi-Socket Lifecycle", () => {
+    it("should handle multi-socket connections safely without deleting active presence", async () => {
+      const client1: any = {
+        id: "sock_multi_1",
+        data: { crewId: "crew_multi_tab" },
+        emit: jest.fn(),
+      };
+      const client2: any = {
+        id: "sock_multi_2",
+        data: { crewId: "crew_multi_tab" },
+        emit: jest.fn(),
+      };
 
       // Both sockets ping for the same crew
       await gateway.handleLocationPing(client1, {
-        crewId: 'crew_multi_tab',
+        crewId: "crew_multi_tab",
         latitude: 28.6304,
         longitude: 77.2177,
       });
       await gateway.handleLocationPing(client2, {
-        crewId: 'crew_multi_tab',
+        crewId: "crew_multi_tab",
         latitude: 28.6305,
         longitude: 77.2178,
       });

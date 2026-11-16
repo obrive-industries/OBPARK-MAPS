@@ -1,5 +1,14 @@
-import { IsString, IsNotEmpty, IsNumber, Min, Max, IsOptional, MaxLength, Matches } from 'class-validator';
-import { Type } from 'class-transformer';
+import {
+  IsString,
+  IsNotEmpty,
+  IsNumber,
+  Min,
+  Max,
+  IsOptional,
+  MaxLength,
+  Matches,
+} from "class-validator";
+import { Type } from "class-transformer";
 
 /**
  * DTO for the `crew:location_ping` WebSocket event.
@@ -52,7 +61,10 @@ export class LocationPingDto {
   @IsString()
   @IsNotEmpty()
   @MaxLength(64)
-  @Matches(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i, { message: 'jobId must be a valid booking UUID' })
+  @Matches(
+    /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i,
+    { message: "jobId must be a valid booking UUID" },
+  )
   jobId?: string;
 
   /** Optional timestamp passed from mobile telemetry / simulator */

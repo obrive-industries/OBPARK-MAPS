@@ -1,5 +1,5 @@
 /** Internal event name. LocationGateway emits it and TrackingGateway listens for it. */
-export const JOB_LOCATION_UPDATE_EVENT = 'job.location_update';
+export const JOB_LOCATION_UPDATE_EVENT = "job.location_update";
 
 /**
  * Data for both the internal event and the outbound `tracking:crew_location` message.
@@ -16,7 +16,7 @@ export class CrewLocationBroadcastDto {
 }
 
 /** Internal event name for job status changes. Whatever receives the status from core backend emits it. */
-export const JOB_STATUS_UPDATE_EVENT = 'job.status_update';
+export const JOB_STATUS_UPDATE_EVENT = "job.status_update";
 
 export class JobStatusBroadcastDto {
   jobId: string;

@@ -1,5 +1,9 @@
-import { Injectable, Logger, ServiceUnavailableException } from '@nestjs/common';
-import { RedisService } from '../../redis/redis.service';
+import {
+  Injectable,
+  Logger,
+  ServiceUnavailableException,
+} from "@nestjs/common";
+import { RedisService } from "../../redis/redis.service";
 import {
   GeoSearchEntry,
   NearbyCrewResult,
@@ -7,7 +11,7 @@ import {
   DispatchResponseDto,
   OnlineCrewLocation,
   CrewLocationResult,
-} from './dto/dispatch-response.dto';
+} from "./dto/dispatch-response.dto";
 
 // Re-export for backward compatibility with existing internal callers
 export {
@@ -17,8 +21,8 @@ export {
   DispatchResponseDto,
 };
 
-const GEO_KEY = 'crew:geo:locations';
-const HEARTBEAT_PREFIX = 'crew:heartbeat:';
+const GEO_KEY = "crew:geo:locations";
+const HEARTBEAT_PREFIX = "crew:heartbeat:";
 // Keys read per SCAN step and members per GEOPOS call (keeps each Redis call small).
 const SCAN_BATCH = 500;
 // Heartbeat lifetime set on every ping (must match RedisService.updateDriverLocation: EX 15).
@@ -54,26 +58,30 @@ export class DispatchService {
     let rawResults: unknown;
     try {
       rawResults = (await client.call(
-        'GEOSEARCH',
+        "GEOSEARCH",
         GEO_KEY,
-        'FROMLONLAT',
+        "FROMLONLAT",
         longitude.toString(),
         latitude.toString(),
-        'BYRADIUS',
+        "BYRADIUS",
         radiusKm.toString(),
-        'KM',
-        'WITHDIST',
-        'WITHCOORD',
-        'ASC',
+        "KM",
+        "WITHDIST",
+        "WITHCOORD",
+        "ASC",
       )) as unknown[];
     } catch (err) {
       this.logger.error(`GEOSEARCH failed: ${(err as Error).message}`);
-      throw new ServiceUnavailableException('Dispatch search is temporarily unavailable');
+      throw new ServiceUnavailableException(
+        "Dispatch search is temporarily unavailable",
+      );
     }
 
     if (!Array.isArray(rawResults)) {
-      this.logger.error('GEOSEARCH returned an unexpected result.');
-      throw new ServiceUnavailableException('Dispatch search is temporarily unavailable');
+      this.logger.error("GEOSEARCH returned an unexpected result.");
+      throw new ServiceUnavailableException(
+        "Dispatch search is temporarily unavailable",
+      );
     }
 
     // ─── Step 2: Parse GEOSEARCH result ──────────────────────────────────────
@@ -89,7 +97,7 @@ export class DispatchService {
       if (!Array.isArray(entry) || entry.length < 3) continue;
       const [crewId, distValue, coordArr] = entry;
       if (
-        typeof crewId !== 'string' ||
+        typeof crewId !== "string" ||
         !crewId ||
         !Array.isArray(coordArr) ||
         coordArr.length < 2
@@ -116,7 +124,9 @@ export class DispatchService {
     }
 
     // ─── Step 3: Pipeline heartbeat check (one network round-trip) ───────────
-    let heartbeatResults: Awaited<ReturnType<ReturnType<typeof client.pipeline>['exec']>>;
+    let heartbeatResults: Awaited<
+      ReturnType<ReturnType<typeof client.pipeline>["exec"]>
+    >;
     try {
       const pipeline = client.pipeline();
       for (let i = 0; i < candLen; i++) {
@@ -124,13 +134,21 @@ export class DispatchService {
       }
       heartbeatResults = await pipeline.exec();
     } catch (err) {
-      this.logger.error(`Heartbeat verification failed: ${(err as Error).message}`);
-      throw new ServiceUnavailableException('Dispatch presence verification is temporarily unavailable');
+      this.logger.error(
+        `Heartbeat verification failed: ${(err as Error).message}`,
+      );
+      throw new ServiceUnavailableException(
+        "Dispatch presence verification is temporarily unavailable",
+      );
     }
 
     if (!heartbeatResults || heartbeatResults.length !== candLen) {
-      this.logger.error('Heartbeat verification returned an incomplete pipeline result.');
-      throw new ServiceUnavailableException('Dispatch presence verification is temporarily unavailable');
+      this.logger.error(
+        "Heartbeat verification returned an incomplete pipeline result.",
+      );
+      throw new ServiceUnavailableException(
+        "Dispatch presence verification is temporarily unavailable",
+      );
     }
 
     // ─── Step 4: Filter active candidates; collect stale IDs ─────────────────
@@ -143,10 +161,14 @@ export class DispatchService {
       const value = hb ? hb[1] : null;
 
       if (pipeErr) {
-        this.logger.error(`Heartbeat pipeline error for ${candidates[i].crewId}: ${pipeErr.message}`);
+        this.logger.error(
+          `Heartbeat pipeline error for ${candidates[i].crewId}: ${pipeErr.message}`,
+        );
         // A failed GET is unknown state, not proof that the crew member is stale.
         // Do not ZREM a possibly active crew member during Redis degradation.
-        throw new ServiceUnavailableException('Dispatch presence verification is temporarily unavailable');
+        throw new ServiceUnavailableException(
+          "Dispatch presence verification is temporarily unavailable",
+        );
       }
       if (value) {
         active.push(candidates[i]);
@@ -158,12 +180,19 @@ export class DispatchService {
     // ─── Step 5: Async ZREM for stale members (fire and forget) ──────────────
     if (staleIds.length > 0) {
       client.zrem(GEO_KEY, ...staleIds).catch((err: Error) => {
-        this.logger.warn(`Failed to remove stale crew from geo index: ${err.message}`);
+        this.logger.warn(
+          `Failed to remove stale crew from geo index: ${err.message}`,
+        );
       });
     }
 
     active.sort((a, b) => a.distanceKm - b.distanceKm);
-    return this.buildResult(latitude, longitude, radiusKm, active.slice(0, limit));
+    return this.buildResult(
+      latitude,
+      longitude,
+      radiusKm,
+      active.slice(0, limit),
+    );
   }
 
   /**
@@ -183,20 +212,20 @@ export class DispatchService {
     try {
       // Step 1: collect crew IDs that have a live heartbeat (Set removes SCAN duplicates)
       const crewIds = new Set<string>();
-      let cursor = '0';
+      let cursor = "0";
       do {
         const [nextCursor, keys] = await client.scan(
           cursor,
-          'MATCH',
+          "MATCH",
           `${HEARTBEAT_PREFIX}*`,
-          'COUNT',
+          "COUNT",
           SCAN_BATCH,
         );
         cursor = nextCursor;
         for (const key of keys) {
           crewIds.add(key.slice(HEARTBEAT_PREFIX.length));
         }
-      } while (cursor !== '0');
+      } while (cursor !== "0");
 
       if (crewIds.size === 0) {
         return [];
@@ -222,8 +251,12 @@ export class DispatchService {
 
       return drivers;
     } catch (err) {
-      this.logger.error(`Active driver lookup failed: ${(err as Error).message}`);
-      throw new ServiceUnavailableException('Active driver lookup is temporarily unavailable');
+      this.logger.error(
+        `Active driver lookup failed: ${(err as Error).message}`,
+      );
+      throw new ServiceUnavailableException(
+        "Active driver lookup is temporarily unavailable",
+      );
     }
   }
 
@@ -235,7 +268,9 @@ export class DispatchService {
   async getCrewLocation(crewId: string): Promise<CrewLocationResult> {
     const client = this.redisService.getClient();
 
-    let results: Awaited<ReturnType<ReturnType<typeof client.pipeline>['exec']>>;
+    let results: Awaited<
+      ReturnType<ReturnType<typeof client.pipeline>["exec"]>
+    >;
     try {
       // One round-trip: remaining heartbeat time + GPS position
       results = await client
@@ -244,12 +279,20 @@ export class DispatchService {
         .geopos(GEO_KEY, crewId)
         .exec();
     } catch (err) {
-      this.logger.error(`Crew location lookup failed: ${(err as Error).message}`);
-      throw new ServiceUnavailableException('Crew location lookup is temporarily unavailable');
+      this.logger.error(
+        `Crew location lookup failed: ${(err as Error).message}`,
+      );
+      throw new ServiceUnavailableException(
+        "Crew location lookup is temporarily unavailable",
+      );
     }
     if (!results || results.length !== 2 || results[0][0] || results[1][0]) {
-      this.logger.error('Crew location lookup returned an incomplete pipeline result.');
-      throw new ServiceUnavailableException('Crew location lookup is temporarily unavailable');
+      this.logger.error(
+        "Crew location lookup returned an incomplete pipeline result.",
+      );
+      throw new ServiceUnavailableException(
+        "Crew location lookup is temporarily unavailable",
+      );
     }
 
     const ttlMs = results[0][1] as number; // -2 = no heartbeat (offline)
@@ -276,7 +319,7 @@ export class DispatchService {
     candidates: GeoSearchEntry[],
   ): NearbyCrewResult {
     return {
-      status: 'success',
+      status: "success",
       origin: { latitude, longitude },
       radiusKm,
       totalFound: candidates.length,

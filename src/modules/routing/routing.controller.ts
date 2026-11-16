@@ -4,19 +4,17 @@ import {
   Query,
   UsePipes,
   ValidationPipe,
-} from '@nestjs/common';
+} from "@nestjs/common";
 
-import { RoutingService } from './routing.service';
-import { GetDirectionsDto } from './dto/get-directions.dto';
-import { RouteResponseDto } from './dto/route-response.dto';
+import { RoutingService } from "./routing.service";
+import { GetDirectionsDto } from "./dto/get-directions.dto";
+import { RouteResponseDto } from "./dto/route-response.dto";
 
-@Controller('routing')
+@Controller("routing")
 export class RoutingController {
-  constructor(
-    private readonly routingService: RoutingService,
-  ) {}
+  constructor(private readonly routingService: RoutingService) {}
 
-  @Get('directions')
+  @Get("directions")
   @UsePipes(
     new ValidationPipe({
       transform: true,

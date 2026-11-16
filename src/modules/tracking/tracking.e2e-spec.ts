@@ -1,29 +1,29 @@
-import { Test, TestingModule } from '@nestjs/testing';
-import { INestApplication, ValidationPipe } from '@nestjs/common';
-import * as request from 'supertest';
-import * as jwt from 'jsonwebtoken';
-import { ConfigService } from '@nestjs/config';
-import { TrackingController } from './tracking.controller';
-import { TrackingService } from './tracking.service';
-import { InternalAuthGuard } from '../dispatch/guards/internal-auth.guard';
+import { Test, TestingModule } from "@nestjs/testing";
+import { INestApplication, ValidationPipe } from "@nestjs/common";
+import * as request from "supertest";
+import * as jwt from "jsonwebtoken";
+import { ConfigService } from "@nestjs/config";
+import { TrackingController } from "./tracking.controller";
+import { TrackingService } from "./tracking.service";
+import { InternalAuthGuard } from "../dispatch/guards/internal-auth.guard";
 
-describe('TrackingController (E2E)', () => {
+describe("TrackingController (E2E)", () => {
   let app: INestApplication;
   let trackingService: {
     bindActiveJob: jest.Mock;
     releaseActiveJob: jest.Mock;
   };
 
-  const TEST_JWT_SECRET = 'e2e-test-jwt-secret-for-internal-auth-0123456789';
-  const VALID_API_KEY = 'service-to-service-key-0123456789-abcdef';
-  const VALID_JOB_ID = '987e6543-e21b-42d3-a456-426614174000';
-  const CREW_ID = 'crew_e2e_01';
+  const TEST_JWT_SECRET = "e2e-test-jwt-secret-for-internal-auth-0123456789";
+  const VALID_API_KEY = "service-to-service-key-0123456789-abcdef";
+  const VALID_JOB_ID = "987e6543-e21b-42d3-a456-426614174000";
+  const CREW_ID = "crew_e2e_01";
 
   function createInternalJwt() {
     return jwt.sign(
-      { sub: 'test-internal-caller', role: 'INTERNAL' },
+      { sub: "test-internal-caller", role: "INTERNAL" },
       TEST_JWT_SECRET,
-      { algorithm: 'HS256', expiresIn: '1h' },
+      { algorithm: "HS256", expiresIn: "1h" },
     );
   }
 
@@ -35,9 +35,9 @@ describe('TrackingController (E2E)', () => {
 
     const configServiceMock = {
       get: jest.fn((key: string) => {
-        if (key === 'MAPS_INTERNAL_API_KEY') return VALID_API_KEY;
-        if (key === 'JWT_ACCESS_SECRET') return TEST_JWT_SECRET;
-        if (key === 'NODE_ENV') return 'development';
+        if (key === "MAPS_INTERNAL_API_KEY") return VALID_API_KEY;
+        if (key === "JWT_ACCESS_SECRET") return TEST_JWT_SECRET;
+        if (key === "NODE_ENV") return "development";
         return null;
       }),
     };
@@ -70,10 +70,10 @@ describe('TrackingController (E2E)', () => {
     jest.clearAllMocks();
   });
 
-  describe('POST /tracking/bind-job', () => {
-    it('returns 401 when Authorization header is missing', async () => {
+  describe("POST /tracking/bind-job", () => {
+    it("returns 401 when Authorization header is missing", async () => {
       const res = await request(app.getHttpServer())
-        .post('/tracking/bind-job')
+        .post("/tracking/bind-job")
         .send({ crewId: CREW_ID, jobId: VALID_JOB_ID });
 
       expect(res.status).toBe(401);
@@ -81,93 +81,99 @@ describe('TrackingController (E2E)', () => {
       expect(trackingService.bindActiveJob).not.toHaveBeenCalled();
     });
 
-    it('returns 401 when Bearer token is invalid', async () => {
+    it("returns 401 when Bearer token is invalid", async () => {
       const res = await request(app.getHttpServer())
-        .post('/tracking/bind-job')
-        .set('Authorization', 'Bearer invalid-token-string')
+        .post("/tracking/bind-job")
+        .set("Authorization", "Bearer invalid-token-string")
         .send({ crewId: CREW_ID, jobId: VALID_JOB_ID });
 
       expect(res.status).toBe(401);
       expect(trackingService.bindActiveJob).not.toHaveBeenCalled();
     });
 
-    it('returns 400 when crewId is empty', async () => {
+    it("returns 400 when crewId is empty", async () => {
       const res = await request(app.getHttpServer())
-        .post('/tracking/bind-job')
-        .set('Authorization', `Bearer ${VALID_API_KEY}`)
-        .send({ crewId: '', jobId: VALID_JOB_ID });
+        .post("/tracking/bind-job")
+        .set("Authorization", `Bearer ${VALID_API_KEY}`)
+        .send({ crewId: "", jobId: VALID_JOB_ID });
 
       expect(res.status).toBe(400);
       expect(trackingService.bindActiveJob).not.toHaveBeenCalled();
     });
 
-    it('returns 400 when jobId is not a valid UUID v4', async () => {
+    it("returns 400 when jobId is not a valid UUID v4", async () => {
       const res = await request(app.getHttpServer())
-        .post('/tracking/bind-job')
-        .set('Authorization', `Bearer ${VALID_API_KEY}`)
-        .send({ crewId: CREW_ID, jobId: 'not-a-uuid-format' });
+        .post("/tracking/bind-job")
+        .set("Authorization", `Bearer ${VALID_API_KEY}`)
+        .send({ crewId: CREW_ID, jobId: "not-a-uuid-format" });
 
       expect(res.status).toBe(400);
       expect(trackingService.bindActiveJob).not.toHaveBeenCalled();
     });
 
-    it('returns 200 and binds active job with valid API key', async () => {
+    it("returns 200 and binds active job with valid API key", async () => {
       const res = await request(app.getHttpServer())
-        .post('/tracking/bind-job')
-        .set('Authorization', `Bearer ${VALID_API_KEY}`)
+        .post("/tracking/bind-job")
+        .set("Authorization", `Bearer ${VALID_API_KEY}`)
         .send({ crewId: CREW_ID, jobId: VALID_JOB_ID });
 
       expect(res.status).toBe(200);
       expect(res.body).toEqual({
-        status: 'success',
+        status: "success",
         message: `Crew ${CREW_ID} bound to job ${VALID_JOB_ID}`,
         timestamp: expect.any(String),
       });
-      expect(trackingService.bindActiveJob).toHaveBeenCalledWith(CREW_ID, VALID_JOB_ID);
+      expect(trackingService.bindActiveJob).toHaveBeenCalledWith(
+        CREW_ID,
+        VALID_JOB_ID,
+      );
     });
 
-    it('returns 200 and binds active job with valid internal JWT in dev mode', async () => {
+    it("returns 200 and binds active job with valid internal JWT in dev mode", async () => {
       const token = createInternalJwt();
       const res = await request(app.getHttpServer())
-        .post('/tracking/bind-job')
-        .set('Authorization', `Bearer ${token}`)
+        .post("/tracking/bind-job")
+        .set("Authorization", `Bearer ${token}`)
         .send({ crewId: CREW_ID, jobId: VALID_JOB_ID });
 
       expect(res.status).toBe(200);
-      expect(res.body.status).toBe('success');
-      expect(trackingService.bindActiveJob).toHaveBeenCalledWith(CREW_ID, VALID_JOB_ID);
+      expect(res.body.status).toBe("success");
+      expect(trackingService.bindActiveJob).toHaveBeenCalledWith(
+        CREW_ID,
+        VALID_JOB_ID,
+      );
     });
   });
 
-  describe('POST /tracking/release-job', () => {
-    it('returns 401 when Authorization header is missing', async () => {
+  describe("POST /tracking/release-job", () => {
+    it("returns 401 when Authorization header is missing", async () => {
       const res = await request(app.getHttpServer())
-        .post('/tracking/release-job')
+        .post("/tracking/release-job")
         .send({ crewId: CREW_ID });
 
       expect(res.status).toBe(401);
       expect(trackingService.releaseActiveJob).not.toHaveBeenCalled();
     });
 
-    it('returns 400 when crewId is missing or empty', async () => {
+    it("returns 400 when crewId is missing or empty", async () => {
       const res = await request(app.getHttpServer())
-        .post('/tracking/release-job')
-        .set('Authorization', `Bearer ${VALID_API_KEY}`)
+        .post("/tracking/release-job")
+        .set("Authorization", `Bearer ${VALID_API_KEY}`)
         .send({});
 
       expect(res.status).toBe(400);
       expect(trackingService.releaseActiveJob).not.toHaveBeenCalled();
     });
 
-    it('returns 200 and releases active job with valid API key', async () => {
+    it("returns 200 and releases active job with valid API key", async () => {
       const res = await request(app.getHttpServer())
-        .post('/tracking/release-job')
-        .set('Authorization', `Bearer ${VALID_API_KEY}`)
+        .post("/tracking/release-job")
+        .set("Authorization", `Bearer ${VALID_API_KEY}`)
         .send({ crewId: CREW_ID });
 
       expect(res.status).toBe(200);
       expect(res.body).toEqual({
-        status: 'success',
+        status: "success",
         message: `Active job released for crew ${CREW_ID}`,
         timestamp: expect.any(String),
       });
@@ -175,4 +181,3 @@ describe('TrackingController (E2E)', () => {
     });
   });
 });
-

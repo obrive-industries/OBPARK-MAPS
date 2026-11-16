@@ -20,26 +20,25 @@
  *   No production secrets are used or exposed.
  */
 
-import { Test, TestingModule } from '@nestjs/testing';
-import { INestApplication, ValidationPipe } from '@nestjs/common';
-import * as supertest from 'supertest';
-import * as jwt from 'jsonwebtoken';
-import { ConfigModule } from '@nestjs/config';
-import { DispatchController } from '../../modules/dispatch/dispatch.controller';
-import { DispatchService } from '../../modules/dispatch/dispatch.service';
-import { InternalAuthGuard } from '../../modules/dispatch/guards/internal-auth.guard';
-import { RedisService } from '../../redis/redis.service';
+import { Test, TestingModule } from "@nestjs/testing";
+import { INestApplication, ValidationPipe } from "@nestjs/common";
+import * as supertest from "supertest";
+import * as jwt from "jsonwebtoken";
+import { ConfigModule } from "@nestjs/config";
+import { DispatchController } from "../../modules/dispatch/dispatch.controller";
+import { DispatchService } from "../../modules/dispatch/dispatch.service";
+import { InternalAuthGuard } from "../../modules/dispatch/guards/internal-auth.guard";
+import { RedisService } from "../../redis/redis.service";
 
 // ─── Constants ───────────────────────────────────────────────────────────────
 
-const E2E_JWT_SECRET = 'e2e-test-only-secret-do-not-use-in-production';
+const E2E_JWT_SECRET = "e2e-test-only-secret-do-not-use-in-production";
 
 function validToken(overrides: jwt.SignOptions = {}) {
-  return jwt.sign(
-    { sub: 'simulator-e2e', role: 'INTERNAL' },
-    E2E_JWT_SECRET,
-    { expiresIn: '1h', ...overrides },
-  );
+  return jwt.sign({ sub: "simulator-e2e", role: "INTERNAL" }, E2E_JWT_SECRET, {
+    expiresIn: "1h",
+    ...overrides,
+  });
 }
 
 // ─── Redis mock factory ──────────────────────────────────────────────────────
@@ -55,7 +54,7 @@ function buildControllableRedisMock() {
   const pipelineCommands: string[] = [];
   const pipelineMock = {
     get: jest.fn((key: string) => {
-      const crewId = key.replace('crew:heartbeat:', '');
+      const crewId = key.replace("crew:heartbeat:", "");
       pipelineCommands.push(crewId);
       return pipelineMock;
     }),
@@ -89,7 +88,7 @@ function buildControllableRedisMock() {
 
 // ─── Test Suite ───────────────────────────────────────────────────────────────
 
-describe('POST /dispatch/nearby (E2E — mocked Redis)', () => {
+describe("POST /dispatch/nearby (E2E — mocked Redis)", () => {
   let app: INestApplication;
   let redisMock: ReturnType<typeof buildControllableRedisMock>;
   let request: ReturnType<typeof supertest>;
@@ -117,12 +116,15 @@ describe('POST /dispatch/nearby (E2E — mocked Redis)', () => {
 
     app = moduleFixture.createNestApplication();
     app.useGlobalPipes(
-      new ValidationPipe({ whitelist: true, transform: true, forbidNonWhitelisted: false }),
+      new ValidationPipe({
+        whitelist: true,
+        transform: true,
+        forbidNonWhitelisted: false,
+      }),
     );
     await app.init();
     request = supertest(app.getHttpServer());
   });
-
 
   afterAll(async () => {
     await app.close();
@@ -137,54 +139,58 @@ describe('POST /dispatch/nearby (E2E — mocked Redis)', () => {
 
   // ─── Authentication ──────────────────────────────────────────────────────────
 
-  describe('Authentication', () => {
-    it('401 — missing Authorization header', async () => {
+  describe("Authentication", () => {
+    it("401 — missing Authorization header", async () => {
       await request
-        .post('/dispatch/nearby')
+        .post("/dispatch/nearby")
         .send({ latitude: 28.6304, longitude: 77.2177 })
         .expect(401);
     });
 
-    it('401 — malformed header (no Bearer prefix)', async () => {
+    it("401 — malformed header (no Bearer prefix)", async () => {
       await request
-        .post('/dispatch/nearby')
-        .set('Authorization', 'NotBearer some.token.here')
+        .post("/dispatch/nearby")
+        .set("Authorization", "NotBearer some.token.here")
         .send({ latitude: 28.6304, longitude: 77.2177 })
         .expect(401);
     });
 
-    it('401 — invalid (garbage) token', async () => {
+    it("401 — invalid (garbage) token", async () => {
       await request
-        .post('/dispatch/nearby')
-        .set('Authorization', 'Bearer this.is.garbage')
+        .post("/dispatch/nearby")
+        .set("Authorization", "Bearer this.is.garbage")
         .send({ latitude: 28.6304, longitude: 77.2177 })
         .expect(401);
     });
 
-    it('401 — token signed with wrong secret', async () => {
-      const token = jwt.sign({ sub: 'attacker' }, 'wrong-secret', { expiresIn: '1h' });
+    it("401 — token signed with wrong secret", async () => {
+      const token = jwt.sign({ sub: "attacker" }, "wrong-secret", {
+        expiresIn: "1h",
+      });
       await request
-        .post('/dispatch/nearby')
-        .set('Authorization', `Bearer ${token}`)
+        .post("/dispatch/nearby")
+        .set("Authorization", `Bearer ${token}`)
         .send({ latitude: 28.6304, longitude: 77.2177 })
         .expect(401);
     });
 
-    it('401 — expired token', async () => {
-      const token = jwt.sign({ sub: 'internal' }, E2E_JWT_SECRET, { expiresIn: -1 });
+    it("401 — expired token", async () => {
+      const token = jwt.sign({ sub: "internal" }, E2E_JWT_SECRET, {
+        expiresIn: -1,
+      });
       await request
-        .post('/dispatch/nearby')
-        .set('Authorization', `Bearer ${token}`)
+        .post("/dispatch/nearby")
+        .set("Authorization", `Bearer ${token}`)
         .send({ latitude: 28.6304, longitude: 77.2177 })
         .expect(401);
     });
 
-    it('200 — valid authenticated request passes guard', async () => {
+    it("200 — valid authenticated request passes guard", async () => {
       redisMock.setGeoEntries([]);
       redisMock.setHeartbeats({});
       await request
-        .post('/dispatch/nearby')
-        .set('Authorization', `Bearer ${validToken()}`)
+        .post("/dispatch/nearby")
+        .set("Authorization", `Bearer ${validToken()}`)
         .send({ latitude: 28.6304, longitude: 77.2177 })
         .expect(200);
     });
@@ -192,85 +198,85 @@ describe('POST /dispatch/nearby (E2E — mocked Redis)', () => {
 
   // ─── Input Validation ────────────────────────────────────────────────────────
 
-  describe('Input validation', () => {
+  describe("Input validation", () => {
     const auth = () => validToken();
 
-    it('400 — missing latitude', async () => {
+    it("400 — missing latitude", async () => {
       await request
-        .post('/dispatch/nearby')
-        .set('Authorization', `Bearer ${auth()}`)
+        .post("/dispatch/nearby")
+        .set("Authorization", `Bearer ${auth()}`)
         .send({ longitude: 77.2177 })
         .expect(400);
     });
 
-    it('400 — missing longitude', async () => {
+    it("400 — missing longitude", async () => {
       await request
-        .post('/dispatch/nearby')
-        .set('Authorization', `Bearer ${auth()}`)
+        .post("/dispatch/nearby")
+        .set("Authorization", `Bearer ${auth()}`)
         .send({ latitude: 28.6304 })
         .expect(400);
     });
 
-    it('400 — latitude out of range (< -90)', async () => {
+    it("400 — latitude out of range (< -90)", async () => {
       await request
-        .post('/dispatch/nearby')
-        .set('Authorization', `Bearer ${auth()}`)
+        .post("/dispatch/nearby")
+        .set("Authorization", `Bearer ${auth()}`)
         .send({ latitude: -91, longitude: 77.2177 })
         .expect(400);
     });
 
-    it('400 — latitude out of range (> 90)', async () => {
+    it("400 — latitude out of range (> 90)", async () => {
       await request
-        .post('/dispatch/nearby')
-        .set('Authorization', `Bearer ${auth()}`)
+        .post("/dispatch/nearby")
+        .set("Authorization", `Bearer ${auth()}`)
         .send({ latitude: 91, longitude: 77.2177 })
         .expect(400);
     });
 
-    it('400 — longitude out of range (< -180)', async () => {
+    it("400 — longitude out of range (< -180)", async () => {
       await request
-        .post('/dispatch/nearby')
-        .set('Authorization', `Bearer ${auth()}`)
+        .post("/dispatch/nearby")
+        .set("Authorization", `Bearer ${auth()}`)
         .send({ latitude: 28.6304, longitude: -181 })
         .expect(400);
     });
 
-    it('400 — longitude out of range (> 180)', async () => {
+    it("400 — longitude out of range (> 180)", async () => {
       await request
-        .post('/dispatch/nearby')
-        .set('Authorization', `Bearer ${auth()}`)
+        .post("/dispatch/nearby")
+        .set("Authorization", `Bearer ${auth()}`)
         .send({ latitude: 28.6304, longitude: 181 })
         .expect(400);
     });
 
-    it('400 — radiusKm below minimum (< 0.5)', async () => {
+    it("400 — radiusKm below minimum (< 0.5)", async () => {
       await request
-        .post('/dispatch/nearby')
-        .set('Authorization', `Bearer ${auth()}`)
+        .post("/dispatch/nearby")
+        .set("Authorization", `Bearer ${auth()}`)
         .send({ latitude: 28.6304, longitude: 77.2177, radiusKm: 0.4 })
         .expect(400);
     });
 
-    it('400 — radiusKm above maximum (> 50)', async () => {
+    it("400 — radiusKm above maximum (> 50)", async () => {
       await request
-        .post('/dispatch/nearby')
-        .set('Authorization', `Bearer ${auth()}`)
+        .post("/dispatch/nearby")
+        .set("Authorization", `Bearer ${auth()}`)
         .send({ latitude: 28.6304, longitude: 77.2177, radiusKm: 51 })
         .expect(400);
     });
 
-    it('400 — limit above maximum (> 50)', async () => {
+    it("400 — limit above maximum (> 50)", async () => {
       await request
-        .post('/dispatch/nearby')
-        .set('Authorization', `Bearer ${auth()}`)
+        .post("/dispatch/nearby")
+        .set("Authorization", `Bearer ${auth()}`)
         .send({ latitude: 28.6304, longitude: 77.2177, limit: 51 })
         .expect(400);
     });
 
-    it('400 — limit below minimum (< 1)', async () => {
+    it("400 — limit below minimum (< 1)", async () => {
       await request
-        .post('/dispatch/nearby')
-        .set('Authorization', `Bearer ${auth()}`)
+        .post("/dispatch/nearby")
+        .set("Authorization", `Bearer ${auth()}`)
         .send({ latitude: 28.6304, longitude: 77.2177, limit: 0 })
         .expect(400);
     });
@@ -278,41 +284,46 @@ describe('POST /dispatch/nearby (E2E — mocked Redis)', () => {
 
   // ─── Success Scenarios ───────────────────────────────────────────────────────
 
-  describe('Success scenarios', () => {
-    it('returns empty candidates when no crew found (mocked Redis)', async () => {
+  describe("Success scenarios", () => {
+    it("returns empty candidates when no crew found (mocked Redis)", async () => {
       redisMock.setGeoEntries([]);
       redisMock.setHeartbeats({});
 
       const res = await request
-        .post('/dispatch/nearby')
-        .set('Authorization', `Bearer ${validToken()}`)
+        .post("/dispatch/nearby")
+        .set("Authorization", `Bearer ${validToken()}`)
         .send({ latitude: 28.6304, longitude: 77.2177 })
         .expect(200);
 
-      expect(res.body.status).toBe('success');
+      expect(res.body.status).toBe("success");
       expect(res.body.totalFound).toBe(0);
       expect(res.body.candidates).toEqual([]);
-      expect(res.body.origin).toEqual({ latitude: 28.6304, longitude: 77.2177 });
+      expect(res.body.origin).toEqual({
+        latitude: 28.6304,
+        longitude: 77.2177,
+      });
     });
 
-    it('returns full response contract with a matching candidate (mocked Redis)', async () => {
-      redisMock.setGeoEntries([['crew_alpha', '0.320', ['77.2195', '28.6328']]]);
-      redisMock.setHeartbeats({ crew_alpha: 'online' });
+    it("returns full response contract with a matching candidate (mocked Redis)", async () => {
+      redisMock.setGeoEntries([
+        ["crew_alpha", "0.320", ["77.2195", "28.6328"]],
+      ]);
+      redisMock.setHeartbeats({ crew_alpha: "online" });
 
       const res = await request
-        .post('/dispatch/nearby')
-        .set('Authorization', `Bearer ${validToken()}`)
+        .post("/dispatch/nearby")
+        .set("Authorization", `Bearer ${validToken()}`)
         .send({ latitude: 28.6304, longitude: 77.2177, radiusKm: 5 })
         .expect(200);
 
       expect(res.body).toMatchObject({
-        status: 'success',
+        status: "success",
         origin: { latitude: 28.6304, longitude: 77.2177 },
         radiusKm: 5,
         totalFound: 1,
         candidates: [
           {
-            crewId: 'crew_alpha',
+            crewId: "crew_alpha",
             distanceKm: 0.32,
             coordinates: { latitude: 28.6328, longitude: 77.2195 },
           },
@@ -320,13 +331,13 @@ describe('POST /dispatch/nearby (E2E — mocked Redis)', () => {
       });
     });
 
-    it('applies default radiusKm=5 and limit=10 when not provided (mocked Redis)', async () => {
+    it("applies default radiusKm=5 and limit=10 when not provided (mocked Redis)", async () => {
       redisMock.setGeoEntries([]);
       redisMock.setHeartbeats({});
 
       const res = await request
-        .post('/dispatch/nearby')
-        .set('Authorization', `Bearer ${validToken()}`)
+        .post("/dispatch/nearby")
+        .set("Authorization", `Bearer ${validToken()}`)
         .send({ latitude: 28.6304, longitude: 77.2177 })
         .expect(200);
 
@@ -336,41 +347,45 @@ describe('POST /dispatch/nearby (E2E — mocked Redis)', () => {
 
   // ─── Heartbeat Exclusion & Stale Cleanup ─────────────────────────────────────
 
-  describe('Heartbeat exclusion and stale-member cleanup', () => {
-    it('excludes crew member with missing heartbeat from response (mocked Redis)', async () => {
+  describe("Heartbeat exclusion and stale-member cleanup", () => {
+    it("excludes crew member with missing heartbeat from response (mocked Redis)", async () => {
       redisMock.setGeoEntries([
-        ['crew_active', '0.800', ['77.2185', '28.6315']],
-        ['crew_stale', '1.500', ['77.2200', '28.6340']],
+        ["crew_active", "0.800", ["77.2185", "28.6315"]],
+        ["crew_stale", "1.500", ["77.2200", "28.6340"]],
       ]);
-      redisMock.setHeartbeats({ crew_active: 'online', crew_stale: null });
+      redisMock.setHeartbeats({ crew_active: "online", crew_stale: null });
 
       const res = await request
-        .post('/dispatch/nearby')
-        .set('Authorization', `Bearer ${validToken()}`)
+        .post("/dispatch/nearby")
+        .set("Authorization", `Bearer ${validToken()}`)
         .send({ latitude: 28.6304, longitude: 77.2177, radiusKm: 5 })
         .expect(200);
 
       expect(res.body.totalFound).toBe(1);
-      expect(res.body.candidates[0].crewId).toBe('crew_active');
-      const staleInResponse = res.body.candidates.find((c: any) => c.crewId === 'crew_stale');
+      expect(res.body.candidates[0].crewId).toBe("crew_active");
+      const staleInResponse = res.body.candidates.find(
+        (c: any) => c.crewId === "crew_stale",
+      );
       expect(staleInResponse).toBeUndefined();
     });
 
-    it('triggers async ZREM for stale crew member (mocked Redis)', async () => {
-      redisMock.setGeoEntries([['crew_expired', '2.000', ['77.2210', '28.6350']]]);
+    it("triggers async ZREM for stale crew member (mocked Redis)", async () => {
+      redisMock.setGeoEntries([
+        ["crew_expired", "2.000", ["77.2210", "28.6350"]],
+      ]);
       redisMock.setHeartbeats({ crew_expired: null });
 
       await request
-        .post('/dispatch/nearby')
-        .set('Authorization', `Bearer ${validToken()}`)
+        .post("/dispatch/nearby")
+        .set("Authorization", `Bearer ${validToken()}`)
         .send({ latitude: 28.6304, longitude: 77.2177, radiusKm: 5 })
         .expect(200);
 
       // Allow async fire-and-forget ZREM to run
       await new Promise((r) => setImmediate(r));
       expect(redisMock.clientMock.zrem).toHaveBeenCalledWith(
-        'crew:geo:locations',
-        'crew_expired',
+        "crew:geo:locations",
+        "crew_expired",
       );
     });
   });
