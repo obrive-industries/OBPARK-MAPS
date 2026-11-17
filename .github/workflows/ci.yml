@@ -9,6 +9,7 @@ on:
   pull_request:
     branches:
       - main
+      - integration/final-all
 
 permissions:
   contents: read
