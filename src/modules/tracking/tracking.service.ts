@@ -1,20 +1,20 @@
-import { Injectable, Logger, Optional } from '@nestjs/common';
-import { EventEmitter2 } from '@nestjs/event-emitter';
-import { ConfigService } from '@nestjs/config';
-import * as jwt from 'jsonwebtoken';
-import { WsException } from '@nestjs/websockets';
-import axios from 'axios';
-import { Socket } from 'socket.io';
-import { RedisService } from '../../redis/redis.service';
-import { JoinJobDto, roomForJob } from './dto/join-job.dto';
+import { Injectable, Logger, Optional } from "@nestjs/common";
+import { EventEmitter2 } from "@nestjs/event-emitter";
+import { ConfigService } from "@nestjs/config";
+import * as jwt from "jsonwebtoken";
+import { WsException } from "@nestjs/websockets";
+import axios from "axios";
+import { Socket } from "socket.io";
+import { RedisService } from "../../redis/redis.service";
+import { JoinJobDto, roomForJob } from "./dto/join-job.dto";
 import {
   CrewLocationBroadcastDto,
   JobStatusBroadcastDto,
-  JOB_STATUS_UPDATE_EVENT
-} from './dto/crew-location-broadcast.dto';
+  JOB_STATUS_UPDATE_EVENT,
+} from "./dto/crew-location-broadcast.dto";
 
-const TRACKING_ROLES = new Set(['CUSTOMER', 'DRIVER', 'MECHANIC']);
-const CREW_ROLES = new Set(['DRIVER', 'MECHANIC']);
+const TRACKING_ROLES = new Set(["CUSTOMER", "DRIVER", "MECHANIC"]);
+const CREW_ROLES = new Set(["DRIVER", "MECHANIC"]);
 
 type BookingLookupResponse = {
   success?: boolean;
@@ -24,7 +24,7 @@ type BookingLookupResponse = {
 @Injectable()
 export class TrackingService {
   private readonly logger = new Logger(TrackingService.name);
-  private readonly ACTIVE_JOB_PREFIX = 'crew:active_job:';
+  private readonly ACTIVE_JOB_PREFIX = "crew:active_job:";
   private readonly ACTIVE_JOB_TTL_SECONDS = 86400; // 24 hours
 
   constructor(
@@ -41,7 +41,7 @@ export class TrackingService {
   async bindActiveJob(crewId: string, jobId: string): Promise<void> {
     const client = this.redisService.getClient();
     const key = `${this.ACTIVE_JOB_PREFIX}${crewId}`;
-    await client.set(key, jobId, 'EX', this.ACTIVE_JOB_TTL_SECONDS);
+    await client.set(key, jobId, "EX", this.ACTIVE_JOB_TTL_SECONDS);
     this.logger.log(`Bound crew [${crewId}] to active job [${jobId}] in Redis`);
   }
 
@@ -68,40 +68,45 @@ export class TrackingService {
   /** [AUDIT-FIX-MAPS-02] Called by obpark-backend on every booking status change; relayed to the customer's tracking room. */
   publishJobStatus(jobId: string, status: string): void {
     if (!this.eventEmitter) {
-      this.logger.error('EventEmitter2 unavailable; job status not published.');
+      this.logger.error("EventEmitter2 unavailable; job status not published.");
       return;
     }
-    this.eventEmitter.emit(JOB_STATUS_UPDATE_EVENT, { jobId, status, timestamp: new Date().toISOString() });
+    this.eventEmitter.emit(JOB_STATUS_UPDATE_EVENT, {
+      jobId,
+      status,
+      timestamp: new Date().toISOString(),
+    });
   }
 
   /** Verify the same HS256 access-token format issued by obpark-backend. */
   async authenticate(client: Socket): Promise<boolean> {
     const header = client.handshake.headers.authorization;
     const headerToken =
-      typeof header === 'string'
+      typeof header === "string"
         ? header.match(/^Bearer\s+(.+)$/i)?.[1]
         : undefined;
     const authToken = client.handshake.auth?.token;
-    const token = typeof authToken === 'string' && authToken.trim()
-      ? authToken.trim()
-      : headerToken;
+    const token =
+      typeof authToken === "string" && authToken.trim()
+        ? authToken.trim()
+        : headerToken;
 
     if (!token) return false;
 
     try {
-      const secret = this.configService.get<string>('JWT_ACCESS_SECRET');
+      const secret = this.configService.get<string>("JWT_ACCESS_SECRET");
       if (!secret) return false;
       const payload = jwt.verify(token, secret, {
-        algorithms: ['HS256'],
+        algorithms: ["HS256"],
       }) as jwt.JwtPayload;
       const userId = payload.sub;
       const role = payload.role;
       if (
-        typeof userId !== 'string' ||
+        typeof userId !== "string" ||
         !userId.trim() ||
-        typeof role !== 'string' ||
+        typeof role !== "string" ||
         !TRACKING_ROLES.has(role) ||
-        (payload.token_use !== undefined && payload.token_use !== 'access')
+        (payload.token_use !== undefined && payload.token_use !== "access")
       ) {
         return false;
       }
@@ -117,7 +122,9 @@ export class TrackingService {
 
   async joinJob(client: Socket, dto: JoinJobDto) {
     if (!(await this.canAccessJob(client, dto.jobId))) {
-      throw new WsException({ message: 'Not authorized to track this booking' });
+      throw new WsException({
+        message: "Not authorized to track this booking",
+      });
     }
 
     const room = roomForJob(dto.jobId);
@@ -127,14 +134,18 @@ export class TrackingService {
     return {
       jobId: dto.jobId,
       room,
-      status: 'subscribed' as const,
+      status: "subscribed" as const,
       timestamp: new Date().toISOString(),
     };
   }
 
   async leaveJob(client: Socket, jobId: string) {
-    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(jobId)) {
-      throw new WsException({ message: 'Invalid booking ID' });
+    if (
+      !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
+        jobId,
+      )
+    ) {
+      throw new WsException({ message: "Invalid booking ID" });
     }
     const room = roomForJob(jobId);
     const wasMember = client.rooms.has(room);
@@ -143,7 +154,7 @@ export class TrackingService {
     return {
       jobId,
       room,
-      status: 'unsubscribed' as const,
+      status: "unsubscribed" as const,
       wasMember,
       timestamp: new Date().toISOString(),
     };
@@ -161,33 +172,46 @@ export class TrackingService {
   ): Promise<boolean> {
     if (
       !client.data?.userId ||
-      typeof client.data?.accessToken !== 'string' ||
+      typeof client.data?.accessToken !== "string" ||
       !TRACKING_ROLES.has(client.data?.role)
     ) {
       return false;
     }
     if (requireCrew && !CREW_ROLES.has(client.data.role)) return false;
-    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(bookingId)) return false;
+    if (
+      !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
+        bookingId,
+      )
+    )
+      return false;
     // [AUDIT-FIX-MAPS-01] Reuse a successful access check for 60 s instead of calling the backend on every message.
-    const cacheKey = `${requireCrew ? 'crew' : 'any'}:${bookingId}`;
+    const cacheKey = `${requireCrew ? "crew" : "any"}:${bookingId}`;
     const accessCache: Map<string, number> =
-      client.data.accessCache ?? (client.data.accessCache = new Map<string, number>());
+      client.data.accessCache ??
+      (client.data.accessCache = new Map<string, number>());
     if ((accessCache.get(cacheKey) ?? 0) > Date.now()) return true;
 
-    const baseUrl = this.configService.get<string>('CORE_API_BASE_URL')?.trim();
+    const baseUrl = this.configService.get<string>("CORE_API_BASE_URL")?.trim();
     if (!baseUrl) {
-      this.logger.error('CORE_API_BASE_URL is not configured; denying tracking access.');
+      this.logger.error(
+        "CORE_API_BASE_URL is not configured; denying tracking access.",
+      );
       return false;
     }
 
-    const timeoutValue = Number(this.configService.get<string>('CORE_API_TIMEOUT_MS') ?? 3000);
-    const timeout = Number.isInteger(timeoutValue) && timeoutValue >= 500 && timeoutValue <= 10000
-      ? timeoutValue
-      : 3000;
+    const timeoutValue = Number(
+      this.configService.get<string>("CORE_API_TIMEOUT_MS") ?? 3000,
+    );
+    const timeout =
+      Number.isInteger(timeoutValue) &&
+      timeoutValue >= 500 &&
+      timeoutValue <= 10000
+        ? timeoutValue
+        : 3000;
 
     try {
       const response = await axios.get<BookingLookupResponse>(
-        `${baseUrl.replace(/\/+$/, '')}/bookings/${encodeURIComponent(bookingId)}`,
+        `${baseUrl.replace(/\/+$/, "")}/bookings/${encodeURIComponent(bookingId)}`,
         {
           headers: { Authorization: `Bearer ${client.data.accessToken}` },
           timeout,
@@ -205,7 +229,7 @@ export class TrackingService {
       return allowed;
     } catch (error) {
       this.logger.warn(
-        `Booking authorization service unavailable; tracking access denied (${axios.isAxiosError(error) ? error.code ?? error.response?.status ?? 'upstream_error' : 'request_error'}).`,
+        `Booking authorization service unavailable; tracking access denied (${axios.isAxiosError(error) ? (error.code ?? error.response?.status ?? "upstream_error") : "request_error"}).`,
       );
       return false;
     }

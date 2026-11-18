@@ -7,20 +7,20 @@ import {
   OnGatewayInit,
   MessageBody,
   ConnectedSocket,
-} from '@nestjs/websockets';
-import { Logger, ValidationPipe, UsePipes } from '@nestjs/common';
-import { corsOrigin } from '../../cors.config';
-import { ConfigService } from '@nestjs/config';
-import { Server, Socket } from 'socket.io';
-import * as jwt from 'jsonwebtoken';
-import { EventEmitter2 } from '@nestjs/event-emitter';
-import { RedisService } from '../../redis/redis.service';
-import { TrackingService } from '../tracking/tracking.service';
-import { LocationPingDto } from './dto/location-ping.dto';
+} from "@nestjs/websockets";
+import { Logger, ValidationPipe, UsePipes } from "@nestjs/common";
+import { corsOrigin } from "../../cors.config";
+import { ConfigService } from "@nestjs/config";
+import { Server, Socket } from "socket.io";
+import * as jwt from "jsonwebtoken";
+import { EventEmitter2 } from "@nestjs/event-emitter";
+import { RedisService } from "../../redis/redis.service";
+import { TrackingService } from "../tracking/tracking.service";
+import { LocationPingDto } from "./dto/location-ping.dto";
 import {
   JOB_LOCATION_UPDATE_EVENT,
   CrewLocationBroadcastDto,
-} from '../tracking/dto/crew-location-broadcast.dto';
+} from "../tracking/dto/crew-location-broadcast.dto";
 
 /**
  * LocationGateway — Module 4: Location Ingestion Gateway
@@ -40,7 +40,7 @@ import {
  *    without prematurely deleting an active crew member with multiple sockets.
  */
 @WebSocketGateway({
-  namespace: '/location',
+  namespace: "/location",
   cors: {
     origin: corsOrigin,
     credentials: true,
@@ -67,7 +67,7 @@ export class LocationGateway
   ) {}
 
   afterInit() {
-    this.logger.log('LocationGateway initialized on namespace: /location');
+    this.logger.log("LocationGateway initialized on namespace: /location");
   }
 
   // =========================================================================
@@ -75,67 +75,84 @@ export class LocationGateway
   // =========================================================================
 
   handleConnection(client: Socket) {
-    const environment = process.env.NODE_ENV || 'development';
-    const isDevelopment = environment === 'development' || environment === 'test';
-    const secret = this.configService.get<string>('JWT_ACCESS_SECRET');
+    const environment = process.env.NODE_ENV || "development";
+    const isDevelopment =
+      environment === "development" || environment === "test";
+    const secret = this.configService.get<string>("JWT_ACCESS_SECRET");
     const token =
       (client.handshake.auth?.token as string | undefined) ||
-      this.extractBearerToken(client.handshake.headers['authorization']);
+      this.extractBearerToken(client.handshake.headers["authorization"]);
     const queryCrewId = client.handshake.query?.crewId;
     let authenticatedCrewId: string | null = null;
 
     // A supplied but invalid token is never downgraded to the development query fallback.
     if (token) {
       if (!secret) {
-        this.logger.error('JWT_ACCESS_SECRET is missing; refusing location socket authentication.');
+        this.logger.error(
+          "JWT_ACCESS_SECRET is missing; refusing location socket authentication.",
+        );
         client.disconnect(true);
         return;
       }
 
       try {
         const decoded = jwt.verify(token, secret, {
-          algorithms: ['HS256'],
+          algorithms: ["HS256"],
         }) as Record<string, unknown>;
-        const role = typeof decoded.role === 'string' ? decoded.role.toUpperCase() : '';
+        const role =
+          typeof decoded.role === "string" ? decoded.role.toUpperCase() : "";
 
-        if ((role === 'DRIVER' || role === 'MECHANIC') && typeof decoded.sub === 'string' && decoded.sub.trim()) {
+        if (
+          (role === "DRIVER" || role === "MECHANIC") &&
+          typeof decoded.sub === "string" &&
+          decoded.sub.trim()
+        ) {
           authenticatedCrewId =
-            typeof decoded.crewId === 'string' && decoded.crewId.trim()
+            typeof decoded.crewId === "string" && decoded.crewId.trim()
               ? decoded.crewId.trim()
               : decoded.sub;
           client.data.userId = decoded.sub;
           client.data.role = role;
           client.data.accessToken = token;
         } else if (
-          role === 'INTERNAL' &&
+          role === "INTERNAL" &&
           isDevelopment &&
-          typeof queryCrewId === 'string' &&
+          typeof queryCrewId === "string" &&
           queryCrewId.trim()
         ) {
           authenticatedCrewId = queryCrewId.trim();
-          client.data.role = 'INTERNAL';
+          client.data.role = "INTERNAL";
         } else {
-          this.logger.warn(`Rejected non-crew identity on /location socket ${client.id}`);
+          this.logger.warn(
+            `Rejected non-crew identity on /location socket ${client.id}`,
+          );
           client.disconnect(true);
           return;
         }
       } catch {
-        this.logger.warn(`Rejected invalid JWT on /location socket ${client.id}`);
+        this.logger.warn(
+          `Rejected invalid JWT on /location socket ${client.id}`,
+        );
         client.disconnect(true);
         return;
       }
     } else if (
       isDevelopment &&
-      typeof queryCrewId === 'string' &&
+      typeof queryCrewId === "string" &&
       queryCrewId.trim()
     ) {
       // Local simulator compatibility only. Never accepted in staging or production.
       authenticatedCrewId = queryCrewId.trim();
-      client.data.role = 'INTERNAL';
+      client.data.role = "INTERNAL";
     }
 
-    if (!authenticatedCrewId || !/^[A-Za-z0-9._:-]{1,128}$/.test(authenticatedCrewId)) {
-      this.logger.warn(`Rejected unauthenticated or malformed /location socket ${client.id}`);
+    if (
+      !authenticatedCrewId ||
+      !/^[A-Za-z0-9._:-]{1,128}$/.test(authenticatedCrewId)
+    ) {
+      this.logger.warn(
+        `Rejected unauthenticated or malformed /location socket ${client.id}`,
+      );
       client.disconnect(true);
       return;
     }
@@ -148,8 +165,7 @@ export class LocationGateway
 
   handleDisconnect(client: Socket) {
     // [AUDIT-FIX-MAPS-03] Always clean up socket maps on disconnect; the 15 s heartbeat expires naturally (M4 spec 6.4).
-    const crewId =
-      client.data?.crewId || this.socketCrewMap.get(client.id);
+    const crewId = client.data?.crewId || this.socketCrewMap.get(client.id);
 
     if (crewId) {
       this.socketCrewMap.delete(client.id);
@@ -174,29 +190,32 @@ export class LocationGateway
   // EVENT: crew:location_ping
   // =========================================================================
 
-  @SubscribeMessage('crew:location_ping')
+  @SubscribeMessage("crew:location_ping")
   @UsePipes(new ValidationPipe({ whitelist: true, transform: true }))
   async handleLocationPing(
     @ConnectedSocket() client: Socket,
     @MessageBody() dto: LocationPingDto,
   ) {
-    if (!dto || typeof dto !== 'object') {
-      if (typeof client.emit === 'function') {
-        client.emit('location:error', { message: 'Invalid payload: expected JSON object' });
+    if (!dto || typeof dto !== "object") {
+      if (typeof client.emit === "function") {
+        client.emit("location:error", {
+          message: "Invalid payload: expected JSON object",
+        });
       }
-      return { status: 'error:invalid_payload', serverTimestamp: Date.now() };
+      return { status: "error:invalid_payload", serverTimestamp: Date.now() };
     }
 
-    const crewId =
-      client.data?.crewId || this.socketCrewMap.get(client.id);
+    const crewId = client.data?.crewId || this.socketCrewMap.get(client.id);
 
     // The connection identity is authoritative. A payload can never select another Redis member.
-    if (!crewId || typeof dto.crewId !== 'string' || dto.crewId !== crewId) {
-      this.logger.warn(`Rejected location identity mismatch on socket ${client.id}`);
-      client.emit('location:error', {
-        message: 'Crew identity mismatch between socket session and payload',
+    if (!crewId || typeof dto.crewId !== "string" || dto.crewId !== crewId) {
+      this.logger.warn(
+        `Rejected location identity mismatch on socket ${client.id}`,
+      );
+      client.emit("location:error", {
+        message: "Crew identity mismatch between socket session and payload",
       });
-      return { status: 'error:crew_id_mismatch', serverTimestamp: Date.now() };
+      return { status: "error:crew_id_mismatch", serverTimestamp: Date.now() };
     }
 
     const latitude = Number(dto.latitude);
@@ -211,11 +230,14 @@ export class LocationGateway
       longitude < -180 ||
       longitude > 180
     ) {
-      client.emit('location:error', {
-        message: 'Invalid coordinate or crew identity payload',
+      client.emit("location:error", {
+        message: "Invalid coordinate or crew identity payload",
         received: { crewId, latitude, longitude },
       });
-      return { status: 'error:invalid_coordinates', serverTimestamp: Date.now() };
+      return {
+        status: "error:invalid_coordinates",
+        serverTimestamp: Date.now(),
+      };
     }
 
     this.trackCrewSocket(crewId, client.id);
@@ -228,22 +250,31 @@ export class LocationGateway
       // First check if payload explicitly sent jobId; if not, look up in Redis state bridge!
       let activeJobId = dto.jobId;
       if (!activeJobId) {
-        activeJobId = (await this.trackingService.getActiveJobForCrew(crewId)) || undefined;
+        activeJobId =
+          (await this.trackingService.getActiveJobForCrew(crewId)) || undefined;
       }
 
-      let trackingStatus: 'not_requested' | 'forwarded' | 'not_authorized' = 'not_requested';
+      let trackingStatus: "not_requested" | "forwarded" | "not_authorized" =
+        "not_requested";
 
       // 3. If the driver has an active job, forward the telemetry immediately into the customer room!
       if (activeJobId && this.eventEmitter) {
         // If explicit jobId was provided by client, keep the existing security authorization check
-        if (dto.jobId && (client.data.role === 'DRIVER' || client.data.role === 'MECHANIC')) {
-          const mayBroadcast = await this.trackingService.canAccessJob(client, dto.jobId, true);
+        if (
+          dto.jobId &&
+          (client.data.role === "DRIVER" || client.data.role === "MECHANIC")
+        ) {
+          const mayBroadcast = await this.trackingService.canAccessJob(
+            client,
+            dto.jobId,
+            true,
+          );
           if (!mayBroadcast) {
-            trackingStatus = 'not_authorized';
+            trackingStatus = "not_authorized";
           }
         }
 
-        if (trackingStatus !== 'not_authorized') {
+        if (trackingStatus !== "not_authorized") {
           const broadcast: CrewLocationBroadcastDto = {
             jobId: activeJobId,
             crewId,
@@ -255,15 +286,15 @@ export class LocationGateway
           };
           // Emits in-process event; TrackingGateway picks it up and sends to room:job_{jobId}
           this.eventEmitter.emit(JOB_LOCATION_UPDATE_EVENT, broadcast);
-          trackingStatus = 'forwarded';
+          trackingStatus = "forwarded";
         }
       } else if (dto.jobId) {
-        trackingStatus = 'not_authorized';
+        trackingStatus = "not_authorized";
       }
 
       // 4. Emit matching simulator event
-      client.emit('location:ack', {
-        status: 'success',
+      client.emit("location:ack", {
+        status: "success",
         crewId,
         latitude,
         longitude,
@@ -272,15 +303,18 @@ export class LocationGateway
       });
 
       // 4. Return spec-compliant acknowledgment receipt for direct callback
-      return { status: 'acknowledged', serverTimestamp: Date.now() };
+      return { status: "acknowledged", serverTimestamp: Date.now() };
     } catch (err) {
       this.logger.error(
         `Failed to update driver location for ${crewId}: ${(err as Error).message}`,
       );
-      client.emit('location:error', {
-        message: 'Failed to persist location update',
+      client.emit("location:error", {
+        message: "Failed to persist location update",
       });
-      return { status: 'error:persistence_failed', serverTimestamp: Date.now() };
+      return {
+        status: "error:persistence_failed",
+        serverTimestamp: Date.now(),
+      };
     }
   }
 
@@ -288,7 +322,7 @@ export class LocationGateway
   // EVENT: crew:go_offline
   // =========================================================================
 
-  @SubscribeMessage('crew:go_offline')
+  @SubscribeMessage("crew:go_offline")
   async handleGoOffline(
     @ConnectedSocket() client: Socket,
     @MessageBody() payload?: { crewId?: string },
@@ -298,10 +332,10 @@ export class LocationGateway
     const crewId = client.data?.crewId || this.socketCrewMap.get(client.id);
 
     if (!crewId) {
-      client.emit('location:error', {
-        message: 'Unknown crew identity for offline request',
+      client.emit("location:error", {
+        message: "Unknown crew identity for offline request",
       });
-      return { status: 'error:unauthenticated', crewId: '' };
+      return { status: "error:unauthenticated", crewId: "" };
     }
 
     try {
@@ -319,18 +353,18 @@ export class LocationGateway
         this.crewSockets.delete(crewId);
       }
 
-      client.emit('crew:offline_ack', {
-        status: 'offline',
+      client.emit("crew:offline_ack", {
+        status: "offline",
         crewId,
         timestamp: new Date().toISOString(),
       });
 
-      return { status: 'offline', crewId };
+      return { status: "offline", crewId };
     } catch (err) {
       this.logger.error(
         `Error going offline for ${crewId}: ${(err as Error).message}`,
       );
-      return { status: 'error:offline_failed', crewId };
+      return { status: "error:offline_failed", crewId };
     }
   }
 
@@ -346,8 +380,8 @@ export class LocationGateway
 
   private extractBearerToken(authHeader?: string): string | null {
     if (!authHeader) return null;
-    const parts = authHeader.split(' ');
-    if (parts.length === 2 && parts[0].toLowerCase() === 'bearer') {
+    const parts = authHeader.split(" ");
+    if (parts.length === 2 && parts[0].toLowerCase() === "bearer") {
       return parts[1];
     }
     return authHeader;

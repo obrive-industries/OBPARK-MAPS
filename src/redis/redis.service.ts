@@ -1,6 +1,11 @@
-import { Injectable, OnModuleInit, OnModuleDestroy, Logger } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
-import Redis, { RedisOptions } from 'ioredis';
+import {
+  Injectable,
+  OnModuleInit,
+  OnModuleDestroy,
+  Logger,
+} from "@nestjs/common";
+import { ConfigService } from "@nestjs/config";
+import Redis, { RedisOptions } from "ioredis";
 
 @Injectable()
 export class RedisService implements OnModuleInit, OnModuleDestroy {
@@ -10,10 +15,10 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
   constructor(private readonly configService: ConfigService) {}
 
   onModuleInit() {
-    const redisUrl = this.configService.get<string>('REDIS_URL');
-    const host = this.configService.get<string>('REDIS_HOST', 'localhost');
-    const port = this.configService.get<number>('REDIS_PORT', 6379);
-    const password = this.configService.get<string>('REDIS_PASSWORD');
+    const redisUrl = this.configService.get<string>("REDIS_URL");
+    const host = this.configService.get<string>("REDIS_HOST", "localhost");
+    const port = this.configService.get<number>("REDIS_PORT", 6379);
+    const password = this.configService.get<string>("REDIS_PASSWORD");
 
     const redisOptions: RedisOptions = {
       connectTimeout: 5000,
@@ -25,7 +30,7 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
 
     if (redisUrl) {
       this.client = new Redis(redisUrl, redisOptions);
-      this.logger.log('Connecting to Redis via REDIS_URL configuration');
+      this.logger.log("Connecting to Redis via REDIS_URL configuration");
     } else {
       this.client = new Redis({
         ...redisOptions,
@@ -37,11 +42,11 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
       this.logger.log(`Connecting to Redis at ${host}:${port}`);
     }
 
-    this.client.on('connect', () => {
+    this.client.on("connect", () => {
       this.logger.log(` Redis connection established successfully.`);
     });
 
-    this.client.on('error', (err) => {
+    this.client.on("error", (err) => {
       this.logger.error(` Redis Connection Error: ${err.message}`);
     });
   }
@@ -62,18 +67,24 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
    * Adds or updates a driver/mechanic GPS coordinate in Redis GEO
    * Redis expects longitude first, then latitude!
    */
-  async updateDriverLocation(crewId: string, latitude: number, longitude: number): Promise<void> {
-    const geoKey = 'crew:geo:locations';
+  async updateDriverLocation(
+    crewId: string,
+    latitude: number,
+    longitude: number,
+  ): Promise<void> {
+    const geoKey = "crew:geo:locations";
     // Keep coordinate and heartbeat updates in one Redis transaction so the
     // dispatch index cannot be refreshed without its corresponding heartbeat.
     const result = await this.client
       .multi()
       .geoadd(geoKey, longitude, latitude, crewId)
-      .set(`crew:heartbeat:${crewId}`, 'online', 'EX', 15)
+      .set(`crew:heartbeat:${crewId}`, "online", "EX", 15)
       .exec();
 
     if (!result || result.some(([error]) => error)) {
-      throw new Error('Redis failed to persist the location and heartbeat atomically.');
+      throw new Error(
+        "Redis failed to persist the location and heartbeat atomically.",
+      );
     }
   }
 
@@ -85,21 +96,21 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
     longitude: number,
     radiusKm: number = 5,
   ): Promise<string[]> {
-    const geoKey = 'crew:geo:locations';
+    const geoKey = "crew:geo:locations";
 
     try {
       // Redis GEOSEARCH command:
       // GEOSEARCH crew:geo:locations FROMLONLAT lng lat BYRADIUS 5 KM WITHDIST ASC
       const rawResults = (await this.client.call(
-        'GEOSEARCH',
+        "GEOSEARCH",
         geoKey,
-        'FROMLONLAT',
+        "FROMLONLAT",
         longitude.toString(),
         latitude.toString(),
-        'BYRADIUS',
+        "BYRADIUS",
         radiusKm.toString(),
-        'KM',
-        'ASC',
+        "KM",
+        "ASC",
       )) as string[];
 
       // Filter results to ensure only drivers with active heartbeat are returned
@@ -129,12 +140,14 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
   async removeDriverLocation(crewId: string): Promise<void> {
     const result = await this.client
       .multi()
-      .zrem('crew:geo:locations', crewId)
+      .zrem("crew:geo:locations", crewId)
       .del(`crew:heartbeat:${crewId}`)
       .exec();
 
     if (!result || result.some(([error]) => error)) {
-      throw new Error('Redis failed to remove the crew location and heartbeat atomically.');
+      throw new Error(
+        "Redis failed to remove the crew location and heartbeat atomically.",
+      );
     }
   }
 }

@@ -1,19 +1,19 @@
-import Redis from 'ioredis';
-import { ConfigService } from '@nestjs/config';
-import { TrackingService } from './tracking.service';
-import { RedisService } from '../../redis/redis.service';
+import Redis from "ioredis";
+import { ConfigService } from "@nestjs/config";
+import { TrackingService } from "./tracking.service";
+import { RedisService } from "../../redis/redis.service";
 
-describe('TrackingService — Live Redis Active Job Integration Tests', () => {
+describe("TrackingService — Live Redis Active Job Integration Tests", () => {
   let redisClient: Redis;
   let redisService: RedisService;
   let trackingService: TrackingService;
   let configService: ConfigService;
 
-  const REDIS_HOST = process.env.REDIS_HOST || '127.0.0.1';
+  const REDIS_HOST = process.env.REDIS_HOST || "127.0.0.1";
   const REDIS_PORT = Number(process.env.REDIS_PORT || 6379);
 
   const TEST_CREW_ID = `test_crew_${Date.now()}`;
-  const TEST_JOB_ID = 'b2c3d4e5-f6a7-4b8c-9d0e-1234567890cd';
+  const TEST_JOB_ID = "b2c3d4e5-f6a7-4b8c-9d0e-1234567890cd";
 
   beforeAll(async () => {
     redisClient = new Redis({
@@ -24,12 +24,12 @@ describe('TrackingService — Live Redis Active Job Integration Tests', () => {
     });
 
     const ping = await redisClient.ping();
-    expect(ping).toBe('PONG');
+    expect(ping).toBe("PONG");
 
     configService = {
       get: jest.fn((key: string) => {
-        if (key === 'REDIS_HOST') return REDIS_HOST;
-        if (key === 'REDIS_PORT') return REDIS_PORT;
+        if (key === "REDIS_HOST") return REDIS_HOST;
+        if (key === "REDIS_PORT") return REDIS_PORT;
         return null;
       }),
     } as unknown as ConfigService;
@@ -46,11 +46,13 @@ describe('TrackingService — Live Redis Active Job Integration Tests', () => {
     await redisClient.quit();
   });
 
-  it('1. binds active job in Redis with 86400s (24h) TTL', async () => {
+  it("1. binds active job in Redis with 86400s (24h) TTL", async () => {
     await trackingService.bindActiveJob(TEST_CREW_ID, TEST_JOB_ID);
 
     // Verify raw key in Redis
-    const storedJobId = await redisClient.get(`crew:active_job:${TEST_CREW_ID}`);
+    const storedJobId = await redisClient.get(
+      `crew:active_job:${TEST_CREW_ID}`,
+    );
     expect(storedJobId).toBe(TEST_JOB_ID);
 
     // Verify 86400s TTL (within 10s leeway for test execution)
@@ -59,12 +61,12 @@ describe('TrackingService — Live Redis Active Job Integration Tests', () => {
     expect(ttl).toBeLessThanOrEqual(86400);
   });
 
-  it('2. retrieves active job ID accurately from Redis via getActiveJobForCrew', async () => {
+  it("2. retrieves active job ID accurately from Redis via getActiveJobForCrew", async () => {
     const activeJob = await trackingService.getActiveJobForCrew(TEST_CREW_ID);
     expect(activeJob).toBe(TEST_JOB_ID);
   });
 
-  it('3. releases active job and deletes key from Redis', async () => {
+  it("3. releases active job and deletes key from Redis", async () => {
     await trackingService.releaseActiveJob(TEST_CREW_ID);
 
     // Raw Redis check: key must not exist
@@ -79,4 +81,3 @@ describe('TrackingService — Live Redis Active Job Integration Tests', () => {
     expect(activeJob).toBeNull();
   });
 });
-

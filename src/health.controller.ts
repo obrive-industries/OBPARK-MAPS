@@ -1,31 +1,53 @@
-import {
-  Controller,
-  Get,
-  ServiceUnavailableException,
-} from '@nestjs/common';
-import { RedisService } from './redis/redis.service';
+import { Controller, Get, ServiceUnavailableException } from "@nestjs/common";
+import { RedisService } from "./redis/redis.service";
 
-@Controller('health')
+@Controller("health")
 export class HealthController {
   constructor(private readonly redisService: RedisService) {}
 
   /** Liveness probe: the process is running. */
-  @Get('live')
+  @Get("live")
   live() {
-    return { status: 'ok' };
+    return { status: "ok" };
   }
 
-  /** Readiness probe: Redis is available for dispatch and live location writes. */
-  @Get('ready')
+  /** Readiness probe: Redis is available for dispatch and live location writes, and memory headroom is sufficient. */
+  @Get("ready")
   async ready() {
+    const mem = process.memoryUsage();
+    // Guard against severe memory saturation: heapUsed > 95% of heapTotal when heapTotal > 512MB
+    const memoryOk = !(
+      mem.heapUsed / mem.heapTotal > 0.95 && mem.heapTotal > 512 * 1024 * 1024
+    );
+
+    let redisOk = true;
     try {
       await this.redisService.getClient().ping();
-      return { status: 'ok', dependencies: { redis: 'ok' } };
     } catch {
+      redisOk = false;
+    }
+
+    const dependencies = {
+      redis: redisOk ? "ok" : "unavailable",
+      memory: memoryOk ? "ok" : "exhausted",
+    };
+
+    if (!redisOk || !memoryOk) {
       throw new ServiceUnavailableException({
-        status: 'error',
-        dependencies: { redis: 'unavailable' },
+        status: "error",
+        dependencies,
       });
     }
+
+    return {
+      status: "ok",
+      dependencies,
+      system: {
+        uptimeSeconds: Math.floor(process.uptime()),
+        heapUsedMb: Math.round(mem.heapUsed / (1024 * 1024)),
+        heapTotalMb: Math.round(mem.heapTotal / (1024 * 1024)),
+        rssMb: Math.round(mem.rss / (1024 * 1024)),
+      },
+    };
   }
 }

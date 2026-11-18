@@ -12,22 +12,22 @@
  *   - NEVER issues FLUSHDB or FLUSHALL.
  */
 
-import Redis from 'ioredis';
-import { ConfigService } from '@nestjs/config';
-import { LocationGateway } from './location.gateway';
-import { RedisService } from '../../redis/redis.service';
-import { DispatchService } from '../dispatch/dispatch.service';
-import { DevAuthController } from '../dispatch/dev-auth.controller';
-import { InternalAuthGuard } from '../dispatch/guards/internal-auth.guard';
-import { ExecutionContext, ForbiddenException } from '@nestjs/common';
-import * as jwt from 'jsonwebtoken';
+import Redis from "ioredis";
+import { ConfigService } from "@nestjs/config";
+import { LocationGateway } from "./location.gateway";
+import { RedisService } from "../../redis/redis.service";
+import { DispatchService } from "../dispatch/dispatch.service";
+import { DevAuthController } from "../dispatch/dev-auth.controller";
+import { InternalAuthGuard } from "../dispatch/guards/internal-auth.guard";
+import { ExecutionContext, ForbiddenException } from "@nestjs/common";
+import * as jwt from "jsonwebtoken";
 
-const GEO_KEY = 'crew:geo:locations';
-const REDIS_HOST = process.env.REDIS_HOST || '127.0.0.1';
+const GEO_KEY = "crew:geo:locations";
+const REDIS_HOST = process.env.REDIS_HOST || "127.0.0.1";
 const REDIS_PORT = Number(process.env.REDIS_PORT) || 6379;
-const TEST_JWT_SECRET = 'dispatch-integ-test-secret-key-32chars!!';
+const TEST_JWT_SECRET = "dispatch-integ-test-secret-key-32chars!!";
 
-describe('LocationGateway & DispatchEngine — Live Cross-Module Integration', () => {
+describe("LocationGateway & DispatchEngine — Live Cross-Module Integration", () => {
   let redisClient: Redis;
   let redisService: RedisService;
   let locationGateway: LocationGateway;
@@ -47,13 +47,13 @@ describe('LocationGateway & DispatchEngine — Live Cross-Module Integration', (
     });
 
     const ping = await redisClient.ping();
-    expect(ping).toBe('PONG');
+    expect(ping).toBe("PONG");
 
     configService = {
       get: jest.fn((key: string) => {
-        if (key === 'JWT_ACCESS_SECRET') return TEST_JWT_SECRET;
-        if (key === 'REDIS_HOST') return REDIS_HOST;
-        if (key === 'REDIS_PORT') return REDIS_PORT;
+        if (key === "JWT_ACCESS_SECRET") return TEST_JWT_SECRET;
+        if (key === "REDIS_HOST") return REDIS_HOST;
+        if (key === "REDIS_PORT") return REDIS_PORT;
         return null;
       }),
     } as unknown as ConfigService;
@@ -90,7 +90,9 @@ describe('LocationGateway & DispatchEngine — Live Cross-Module Integration', (
   beforeEach(async () => {
     // Purge any residual test members from prior interrupted tests
     const members = await redisClient.zrange(GEO_KEY, 0, -1);
-    const staleTestMembers = members.filter((m) => m.startsWith('test_loc_integ_'));
+    const staleTestMembers = members.filter((m) =>
+      m.startsWith("test_loc_integ_"),
+    );
     if (staleTestMembers.length > 0) {
       await redisClient.zrem(GEO_KEY, ...staleTestMembers);
       const hbKeys = staleTestMembers.map((id) => `crew:heartbeat:${id}`);
@@ -109,14 +111,14 @@ describe('LocationGateway & DispatchEngine — Live Cross-Module Integration', (
     }
   });
 
-  describe('LocationGateway -> Redis -> DispatchEngine Discovery', () => {
-    it('should ingest telemetry via LocationGateway and discover candidate in DispatchEngine', async () => {
+  describe("LocationGateway -> Redis -> DispatchEngine Discovery", () => {
+    it("should ingest telemetry via LocationGateway and discover candidate in DispatchEngine", async () => {
       const testCrewId = `test_loc_integ_driver_${Date.now()}`;
       createdCrewIds.add(testCrewId);
 
       // 1. Simulate WebSocket client ping to LocationGateway
       const clientMock: any = {
-        id: 'ws_sock_integ_1',
+        id: "ws_sock_integ_1",
         data: { crewId: testCrewId },
         emit: jest.fn(),
       };
@@ -134,9 +136,9 @@ describe('LocationGateway & DispatchEngine — Live Cross-Module Integration', (
 
       // Verify WebSocket client received ack
       expect(clientMock.emit).toHaveBeenCalledWith(
-        'location:ack',
+        "location:ack",
         expect.objectContaining({
-          status: 'success',
+          status: "success",
           crewId: testCrewId,
           latitude: 28.6304,
           longitude: 77.2177,
@@ -156,16 +158,23 @@ describe('LocationGateway & DispatchEngine — Live Cross-Module Integration', (
       // Check Heartbeat key and 15-second TTL
       const hbKey = `crew:heartbeat:${testCrewId}`;
       const hbVal = await redisClient.get(hbKey);
-      expect(hbVal).toBe('online');
+      expect(hbVal).toBe("online");
       const ttl = await redisClient.ttl(hbKey);
       expect(ttl).toBeGreaterThan(0);
       expect(ttl).toBeLessThanOrEqual(15);
 
       // 3. Query DispatchEngine: Search near Connaught Place (pickup at 28.6300, 77.2170)
-      const dispatchResult = await dispatchService.findNearbyCrew(28.63, 77.217, 5, 10);
+      const dispatchResult = await dispatchService.findNearbyCrew(
+        28.63,
+        77.217,
+        5,
+        10,
+      );
 
       expect(dispatchResult.candidates).toBeDefined();
-      const match = dispatchResult.candidates.find((c) => c.crewId === testCrewId);
+      const match = dispatchResult.candidates.find(
+        (c) => c.crewId === testCrewId,
+      );
       expect(match).toBeDefined();
       expect(match!.coordinates.latitude).toBeCloseTo(28.6304, 4);
       expect(match!.coordinates.longitude).toBeCloseTo(77.2177, 4);
@@ -173,12 +182,16 @@ describe('LocationGateway & DispatchEngine — Live Cross-Module Integration', (
       expect(match!.distanceKm).toBeLessThan(0.5); // Very close, < 500m
     });
 
-    it('should exclude candidate and remove stale member when heartbeat is missing or expired', async () => {
+    it("should exclude candidate and remove stale member when heartbeat is missing or expired", async () => {
       const testCrewId = `test_loc_integ_stale_${Date.now()}`;
       createdCrewIds.add(testCrewId);
 
       // Ping location to register
-      const clientMock: any = { id: 'ws_stale_1', data: { crewId: testCrewId }, emit: jest.fn() };
+      const clientMock: any = {
+        id: "ws_stale_1",
+        data: { crewId: testCrewId },
+        emit: jest.fn(),
+      };
       await locationGateway.handleLocationPing(clientMock, {
         crewId: testCrewId,
         latitude: 28.6304,
@@ -189,7 +202,12 @@ describe('LocationGateway & DispatchEngine — Live Cross-Module Integration', (
       await redisClient.del(`crew:heartbeat:${testCrewId}`);
 
       // Query DispatchEngine
-      const result = await dispatchService.findNearbyCrew(28.6304, 77.2177, 5, 10);
+      const result = await dispatchService.findNearbyCrew(
+        28.6304,
+        77.2177,
+        5,
+        10,
+      );
 
       // Stale crew must be excluded from candidates
       const match = result.candidates.find((c) => c.crewId === testCrewId);
@@ -201,13 +219,13 @@ describe('LocationGateway & DispatchEngine — Live Cross-Module Integration', (
       expect(posAfter[0]).toBeNull();
     });
 
-    it('should exclude candidate immediately when crew goes offline via crew:go_offline', async () => {
+    it("should exclude candidate immediately when crew goes offline via crew:go_offline", async () => {
       const testCrewId = `test_loc_integ_offline_${Date.now()}`;
       createdCrewIds.add(testCrewId);
 
       // Ping to create
       const clientMock: any = {
-        id: 'ws_offline_1',
+        id: "ws_offline_1",
         data: { crewId: testCrewId },
         emit: jest.fn(),
       };
@@ -220,8 +238,8 @@ describe('LocationGateway & DispatchEngine — Live Cross-Module Integration', (
       // Crew goes offline
       await locationGateway.handleGoOffline(clientMock, { crewId: testCrewId });
       expect(clientMock.emit).toHaveBeenCalledWith(
-        'crew:offline_ack',
-        expect.objectContaining({ status: 'offline', crewId: testCrewId }),
+        "crew:offline_ack",
+        expect.objectContaining({ status: "offline", crewId: testCrewId }),
       );
 
       // Heartbeat key should be gone immediately
@@ -229,64 +247,71 @@ describe('LocationGateway & DispatchEngine — Live Cross-Module Integration', (
       expect(hbVal).toBeNull();
 
       // Dispatch query must return 0 candidates for this crew
-      const result = await dispatchService.findNearbyCrew(28.6304, 77.2177, 5, 10);
+      const result = await dispatchService.findNearbyCrew(
+        28.6304,
+        77.2177,
+        5,
+        10,
+      );
       const match = result.candidates.find((c) => c.crewId === testCrewId);
       expect(match).toBeUndefined();
     });
   });
 
-  describe('Simulator Authentication Flow (DevAuthController & InternalAuthGuard)', () => {
-    it('should generate valid dev token and allow dispatch access through InternalAuthGuard', async () => {
+  describe("Simulator Authentication Flow (DevAuthController & InternalAuthGuard)", () => {
+    it("should generate valid dev token and allow dispatch access through InternalAuthGuard", async () => {
       const originalEnv = process.env.NODE_ENV;
-      process.env.NODE_ENV = 'development';
+      process.env.NODE_ENV = "development";
       try {
         const tokenResponse = devAuthController.generateDevToken();
-      expect(tokenResponse).toHaveProperty('accessToken');
-      expect(tokenResponse.tokenType).toBe('Bearer');
-      expect(tokenResponse.expiresIn).toBe(3600);
+        expect(tokenResponse).toHaveProperty("accessToken");
+        expect(tokenResponse.tokenType).toBe("Bearer");
+        expect(tokenResponse.expiresIn).toBe(3600);
 
-      // Verify the generated token is an actual valid HS256 JWT
-      const decoded = jwt.verify(tokenResponse.accessToken, TEST_JWT_SECRET, {
-        algorithms: ['HS256'],
-      }) as any;
-      expect(decoded.sub).toBe('simulator-dev-user');
-      expect(decoded.role.toUpperCase()).toBe('INTERNAL');
+        // Verify the generated token is an actual valid HS256 JWT
+        const decoded = jwt.verify(tokenResponse.accessToken, TEST_JWT_SECRET, {
+          algorithms: ["HS256"],
+        }) as any;
+        expect(decoded.sub).toBe("simulator-dev-user");
+        expect(decoded.role.toUpperCase()).toBe("INTERNAL");
 
-      // Test with InternalAuthGuard
-      const mockReq = {
-        headers: {
-          authorization: `Bearer ${tokenResponse.accessToken}`,
-        },
-      };
-      const mockContext = {
-        switchToHttp: () => ({
-          getRequest: () => mockReq,
-        }),
-      } as unknown as ExecutionContext;
+        // Test with InternalAuthGuard
+        const mockReq = {
+          headers: {
+            authorization: `Bearer ${tokenResponse.accessToken}`,
+          },
+        };
+        const mockContext = {
+          switchToHttp: () => ({
+            getRequest: () => mockReq,
+          }),
+        } as unknown as ExecutionContext;
 
-      const canActivate = internalAuthGuard.canActivate(mockContext);
-      expect(canActivate).toBe(true);
+        const canActivate = internalAuthGuard.canActivate(mockContext);
+        expect(canActivate).toBe(true);
       } finally {
         process.env.NODE_ENV = originalEnv;
       }
     });
 
-    it('should block dev token endpoint when in production mode (NODE_ENV=production)', () => {
+    it("should block dev token endpoint when in production mode (NODE_ENV=production)", () => {
       const originalEnv = process.env.NODE_ENV;
-      process.env.NODE_ENV = 'production';
+      process.env.NODE_ENV = "production";
 
       try {
-        expect(() => devAuthController.generateDevToken()).toThrow(ForbiddenException);
+        expect(() => devAuthController.generateDevToken()).toThrow(
+          ForbiddenException,
+        );
       } finally {
         process.env.NODE_ENV = originalEnv;
       }
     });
 
-    it('should reject invalid or expired tokens in InternalAuthGuard', () => {
+    it("should reject invalid or expired tokens in InternalAuthGuard", () => {
       const expiredToken = jwt.sign(
-        { sub: 'simulator-dev-user', role: 'internal' },
+        { sub: "simulator-dev-user", role: "internal" },
         TEST_JWT_SECRET,
-        { algorithm: 'HS256', expiresIn: -10 }, // expired 10s ago
+        { algorithm: "HS256", expiresIn: -10 }, // expired 10s ago
       );
 
       const mockReq = {

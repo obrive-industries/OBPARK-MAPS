@@ -4,10 +4,12 @@ on:
   push:
     branches:
       - main
+      - integration/final-all
       - integration/final-consolidated
   pull_request:
     branches:
       - main
+      - integration/final-all
 
 permissions:
   contents: read

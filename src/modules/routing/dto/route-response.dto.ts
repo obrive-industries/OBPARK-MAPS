@@ -1,5 +1,5 @@
 export interface RouteResponseDto {
-  status: 'success';
+  status: "success";
   cached: boolean;
   isFallback: boolean;
   distanceMeters: number;
@@ -7,7 +7,7 @@ export interface RouteResponseDto {
   durationSeconds: number;
   durationMinutes: number;
   geometry: {
-    type: 'LineString';
+    type: "LineString";
     coordinates: Array<[number, number]>;
   };
 }
