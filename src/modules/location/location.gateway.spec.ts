@@ -4,6 +4,7 @@ import { EventEmitter2 } from "@nestjs/event-emitter";
 import { LocationGateway } from "./location.gateway";
 import { RedisService } from "../../redis/redis.service";
 import { TrackingService } from "../tracking/tracking.service";
+import { AdminSurveillanceBridgeService } from "../tracking/admin-surveillance-bridge.service";
 import { LocationPingDto } from "./dto/location-ping.dto";
 import { validate } from "class-validator";
 import { plainToInstance } from "class-transformer";
@@ -45,6 +46,10 @@ describe("LocationGateway Unit Tests", () => {
         { provide: ConfigService, useValue: configServiceMock },
         { provide: EventEmitter2, useValue: eventEmitterMock },
         { provide: TrackingService, useValue: trackingServiceMock },
+        {
+          provide: AdminSurveillanceBridgeService,
+          useValue: { publishLocation: jest.fn().mockResolvedValue(undefined) },
+        },
       ],
     }).compile();
 

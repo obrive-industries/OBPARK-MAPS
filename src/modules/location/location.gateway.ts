@@ -17,6 +17,7 @@ import { EventEmitter2 } from "@nestjs/event-emitter";
 import { RedisService } from "../../redis/redis.service";
 import { TrackingService } from "../tracking/tracking.service";
 import { LocationPingDto } from "./dto/location-ping.dto";
+import { AdminSurveillanceBridgeService } from "../tracking/admin-surveillance-bridge.service";
 import {
   JOB_LOCATION_UPDATE_EVENT,
   CrewLocationBroadcastDto,
@@ -64,6 +65,7 @@ export class LocationGateway
     private readonly configService: ConfigService,
     private readonly eventEmitter: EventEmitter2,
     private readonly trackingService: TrackingService,
+    private readonly surveillanceBridge: AdminSurveillanceBridgeService,
   ) {}
 
   afterInit() {
@@ -245,6 +247,14 @@ export class LocationGateway
     try {
       // 1. Updates Redis GEO (longitude first, latitude second) and sets 15-second TTL heartbeat
       await this.redisService.updateDriverLocation(crewId, latitude, longitude);
+      // Forward only this validated crew point to core; booking-scoped events below remain unchanged.
+      void this.surveillanceBridge.publishLocation({
+        crewId,
+        latitude,
+        longitude,
+        ...(dto.heading === undefined ? {} : { heading: dto.heading }),
+        ...(dto.timestamp ? { timestamp: dto.timestamp } : {}),
+      });
 
       // 2. Resolve active jobId:
       // First check if payload explicitly sent jobId; if not, look up in Redis state bridge!
