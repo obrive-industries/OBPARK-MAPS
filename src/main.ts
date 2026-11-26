@@ -2,6 +2,7 @@ import { NestFactory } from "@nestjs/core";
 import { ValidationPipe, Logger } from "@nestjs/common";
 import { AppModule } from "./app.module";
 import { assertProductionConfig, corsOrigin } from "./cors.config";
+import { setupSwagger } from "./config/swagger.config";
 
 async function bootstrap() {
   assertProductionConfig();
@@ -57,6 +58,14 @@ async function bootstrap() {
       socket.setNoDelay(true);
     },
   );
+
+  if (
+    process.env.NODE_ENV !== "production" ||
+    process.env.ENABLE_SWAGGER === "true"
+  ) {
+    setupSwagger(app);
+    logger.log("🦚 Swagger Docs available at: /api");
+  }
 
   const port = Number(process.env.PORT || 3002);
   if (!Number.isInteger(port) || port < 1 || port > 65535) {

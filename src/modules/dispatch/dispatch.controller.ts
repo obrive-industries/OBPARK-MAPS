@@ -9,6 +9,13 @@ import {
   HttpCode,
   HttpStatus,
 } from "@nestjs/common";
+import {
+  ApiOperation,
+  ApiParam,
+  ApiResponse,
+  ApiSecurity,
+  ApiTags,
+} from "@nestjs/swagger";
 import { DispatchService } from "./dispatch.service";
 import { FindNearbyCrewDto, NearbyCrewDto } from "./dto/find-nearby-crew.dto";
 import {
@@ -19,6 +26,8 @@ import {
 } from "./dto/dispatch-response.dto";
 import { InternalAuthGuard } from "./guards/internal-auth.guard";
 
+@ApiTags("Dispatch")
+@ApiSecurity("internal-api-key")
 @Controller("dispatch")
 @UseGuards(InternalAuthGuard)
 export class DispatchController {
@@ -32,6 +41,16 @@ export class DispatchController {
    */
   @Post("nearby")
   @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: "Find nearby active crew",
+    description:
+      "Returns active crew members within radiusKm of coordinates, sorted by ascending distance. Requires Bearer MAPS_INTERNAL_API_KEY.",
+  })
+  @ApiResponse({ status: 200, description: "Nearby crew found" })
+  @ApiResponse({
+    status: 401,
+    description: "Unauthorized: Invalid or missing API key",
+  })
   findNearby(@Body() dto: FindNearbyCrewDto): Promise<DispatchResponseDto> {
     const radiusKm = dto.radiusKm ?? 5.0;
     const limit = dto.limit ?? 10;
@@ -51,6 +70,12 @@ export class DispatchController {
    * Protected by the same InternalAuthGuard as the rest of this controller.
    */
   @Get("active-drivers")
+  @ApiOperation({
+    summary: "List all online drivers with locations",
+    description:
+      "Returns all online drivers and their latest GPS positions for the admin surveillance radar.",
+  })
+  @ApiResponse({ status: 200, description: "Active drivers list retrieved" })
   async getActiveDrivers(): Promise<ActiveDriversResponseDto> {
     const drivers = await this.dispatchService.getOnlineCrewLocations();
     return {
@@ -66,6 +91,18 @@ export class DispatchController {
    * Live position and last ping time of one crew member, for the admin single-crew view.
    */
   @Get("crew/:crewId/location")
+  @ApiOperation({
+    summary: "Get real-time location of a specific crew member",
+    description:
+      "Returns live position and last ping timestamp for one crew member.",
+  })
+  @ApiParam({
+    name: "crewId",
+    description: "Crew ID or User UUID",
+    example: "crew_101",
+  })
+  @ApiResponse({ status: 200, description: "Crew location retrieved" })
+  @ApiResponse({ status: 400, description: "Invalid crewId format" })
   async getCrewLocation(
     @Param("crewId") crewId: string,
   ): Promise<{ status: "success" } & CrewLocationResult> {
