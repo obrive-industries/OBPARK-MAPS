@@ -30,12 +30,15 @@ export class DevAuthController {
   @Post("token")
   generateDevToken() {
     const nodeEnv = process.env.NODE_ENV || "development";
-    if (nodeEnv !== "development") {
+    if (
+      nodeEnv !== "development" &&
+      process.env.ENABLE_SIMULATOR !== "true"
+    ) {
       this.logger.warn(
-        "Attempted to call /dev/token in production environment. Request blocked.",
+        "Attempted to call /dev/token in production environment without ENABLE_SIMULATOR. Request blocked.",
       );
       throw new ForbiddenException(
-        "Dev token endpoint is available only when NODE_ENV=development",
+        "Dev token endpoint is available only when NODE_ENV=development or ENABLE_SIMULATOR=true",
       );
     }
 

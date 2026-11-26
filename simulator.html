@@ -644,6 +644,16 @@
     // INITIALIZATION & MAP SETUP
     // =========================================================================
     window.addEventListener('DOMContentLoaded', () => {
+      // Auto-detect current origin so it works on both localhost and deployed cloud servers
+      if (window.location.origin && window.location.origin !== 'null' && !window.location.origin.startsWith('file://')) {
+        const serverUrlInput = document.getElementById('ws-server-url');
+        if (serverUrlInput) {
+          serverUrlInput.value = window.location.origin;
+          const dispEndpoint = document.getElementById('disp-endpoint');
+          if (dispEndpoint) dispEndpoint.textContent = window.location.origin + '/location';
+        }
+      }
+
       // Center map on Connaught Place, New Delhi
       map = L.map('map').setView([28.6304, 77.2177], 14);
 
