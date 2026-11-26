@@ -82,11 +82,16 @@ describe("Unified Cross-Module Communication & End-to-End Interoperability", () 
     );
 
     trackingService = new TrackingService(configService, redisService);
+    const mockSurveillanceBridge = {
+      recordHeartbeat: jest.fn().mockResolvedValue(undefined),
+      recordDisconnect: jest.fn().mockResolvedValue(undefined),
+    } as any;
     locationGateway = new LocationGateway(
       redisService,
       configService,
       eventEmitter,
       trackingService,
+      mockSurveillanceBridge,
     );
     dispatchService = new DispatchService(redisService);
     dispatchController = new DispatchController(dispatchService);

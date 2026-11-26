@@ -66,9 +66,14 @@ export function assertProductionConfig(): void {
     } catch {
       throw new Error("CORS_ORIGINS contains an invalid URL.");
     }
-    if (parsed.protocol !== "https:" || parsed.origin !== origin) {
+    const isLocalhost =
+      parsed.hostname === "localhost" || parsed.hostname === "127.0.0.1";
+    if (
+      (!isLocalhost && parsed.protocol !== "https:") ||
+      parsed.origin !== origin
+    ) {
       throw new Error(
-        "Every production CORS_ORIGINS entry must be an exact HTTPS origin (scheme + host + optional port only).",
+        "Every production CORS_ORIGINS entry must be an exact HTTPS origin (or http://localhost / http://127.0.0.1 with port).",
       );
     }
   }

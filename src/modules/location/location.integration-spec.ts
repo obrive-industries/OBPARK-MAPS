@@ -70,6 +70,10 @@ describe("LocationGateway & DispatchEngine — Live Cross-Module Integration", (
         canAccessJob: jest.fn().mockResolvedValue(true),
         getActiveJobForCrew: jest.fn().mockResolvedValue(null),
       } as any,
+      {
+        recordHeartbeat: jest.fn().mockResolvedValue(undefined),
+        recordDisconnect: jest.fn().mockResolvedValue(undefined),
+      } as any,
     );
     dispatchService = new DispatchService(redisService);
     devAuthController = new DevAuthController(configService);
