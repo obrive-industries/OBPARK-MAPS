@@ -71,6 +71,7 @@ describe("LocationGateway & DispatchEngine — Live Cross-Module Integration", (
         getActiveJobForCrew: jest.fn().mockResolvedValue(null),
       } as any,
       {
+        publishLocation: jest.fn().mockResolvedValue(undefined),
         recordHeartbeat: jest.fn().mockResolvedValue(undefined),
         recordDisconnect: jest.fn().mockResolvedValue(undefined),
       } as any,
